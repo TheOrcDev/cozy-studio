@@ -279,6 +279,41 @@ describe('hosted Library mirror', () => {
     expect(objects.size).toBe(20);
   });
 
+  it('never uploads an empty image over the stored one, and reads an empty copy again', async () => {
+    const { objects, client } = fakeBucket();
+    const encoder = new TextEncoder();
+    objects.set('Library/golden.png', { body: encoder.encode('golden-image'), etag: '"g"' });
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({ root, bucket: 'test', client, diskSpace: noDisk });
+    const golden = path.join(root, 'Library', 'golden.png');
+
+    // A write that failed on a full disk left an empty file where the image goes.
+    write(root, 'Library/golden.png', '');
+    write(root, 'Library/fresh.png', '');
+    expect((await mirror.sync()).uploaded).toBe(0);
+    expect(new TextDecoder().decode(objects.get('Library/golden.png')!.body)).toBe('golden-image');
+    expect(objects.has('Library/fresh.png')).toBe(false);
+
+    // Reading it fetches the stored image instead of trusting the empty copy.
+    expect(await mirror.hydrate(golden)).toBe(true);
+    expect(readFileSync(golden, 'utf8')).toBe('golden-image');
+  });
+
+  it('leaves no partial file behind when a download cannot be written', async () => {
+    const { objects, client } = fakeBucket();
+    const encoder = new TextEncoder();
+    objects.set('Library/big.png', { body: encoder.encode('big-image'), etag: '"b"' });
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({ root, bucket: 'test', client, diskSpace: noDisk });
+    const big = path.join(root, 'Library', 'big.png');
+    // The folder is a file, so the write fails as a full disk would.
+    write(root, 'Library/big.png.partial/x', 'blocker');
+    await expect(mirror.hydrate(big)).rejects.toThrow();
+    expect(existsSync(big)).toBe(false);
+    await mirror.sync();
+    expect(new TextDecoder().decode(objects.get('Library/big.png')!.body)).toBe('big-image');
+  });
+
   it('uploads an edited image before dropping its local copy', async () => {
     const { client } = fakeBucket();
     const root = instanceRoot();

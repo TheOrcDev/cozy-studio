@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statfsSync,
   statSync,
@@ -193,7 +194,16 @@ export function createLibraryMirror({
       if (!bytes) return false;
       rememberEtag(key, object.ETag);
       mkdirSync(path.dirname(filePath), { recursive: true });
-      writeFileSync(filePath, bytes);
+      // Written beside it and renamed into place, so a failed write (a full disk) never leaves a
+      // short or empty copy that the next sync would upload over the stored one.
+      const partial = `${filePath}.partial`;
+      try {
+        writeFileSync(partial, bytes);
+        renameSync(partial, filePath);
+      } catch (error) {
+        rmSync(partial, { force: true });
+        throw error;
+      }
       // Thumbnail cache keys include the source mtime, so keep it stable across instances.
       const mtimeMs = Number(object.Metadata?.[MTIME_METADATA]);
       if (Number.isFinite(mtimeMs) && mtimeMs > 0) {
@@ -216,7 +226,13 @@ export function createLibraryMirror({
 
   const hydrate = async (filePath: string) => {
     readAt.set(filePath, Date.now());
-    if (existsSync(filePath)) return true;
+    if (existsSync(filePath)) {
+      // An empty image is a write that failed, not the image: read it again.
+      const key = keyFor(filePath);
+      if (!key || !isEvictable(key) || statSync(filePath).size > 0) return true;
+      rmSync(filePath, { force: true });
+      synced.delete(filePath);
+    }
     const key = keyFor(filePath);
     if (!key || !isMirrored(filePath)) return false;
     // A file the catalog just moved here is still at its old key until the next sync.
@@ -406,6 +422,8 @@ export function createLibraryMirror({
       if (!stat || !key) continue;
       const previous = synced.get(filePath);
       if (previous && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs) continue;
+      // An empty image is a failed write; uploading it would replace the stored image with nothing.
+      if (stat.size === 0 && isEvictable(key)) continue;
       changed.push({ filePath, key, size: stat.size, mtimeMs: stat.mtimeMs });
     }
     let uploaded = 0;
