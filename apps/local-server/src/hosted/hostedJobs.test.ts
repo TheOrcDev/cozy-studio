@@ -23,6 +23,29 @@ function fakeWorker() {
   return { worker, queued };
 }
 
+// A worker whose jobs run until the test finishes them.
+function heldWorker() {
+  const queued: string[] = [];
+  let idle: (() => void) | null = null;
+  const worker: WorkerController = {
+    enqueueJob: (job: Job) => void queued.push(job.id),
+    cancelQueuedOrRunningJob: () => null,
+    getWorkerStatus: () => ({}) as ReturnType<WorkerController['getWorkerStatus']>,
+    resetWorkerState: async () => undefined,
+    shutdown: async () => undefined,
+    whenIdle: () => new Promise<void>((resolve) => (idle = resolve)),
+    trackedJobIds: () => [...queued],
+  };
+  // Ends the jobs once the instance is waiting on them.
+  const finish = async () => {
+    await vi.waitFor(() => expect(idle).not.toBeNull());
+    const resolve = idle!;
+    idle = null;
+    resolve();
+  };
+  return { worker, queued, finish };
+}
+
 describe('hosted job leases', () => {
   let database: Database;
 
@@ -72,6 +95,66 @@ describe('hosted job leases', () => {
     await Promise.all(pending.splice(0));
     expect(second.queued).toEqual([job.id]);
     expect(getJob(job.id)?.status).toBe('queued');
+  });
+
+  it('spreads the queue: an instance holds one job and takes the next when it finishes', async () => {
+    database
+      .query("UPDATE jobs SET status = 'cancelled' WHERE status IN ('queued', 'running')")
+      .run();
+    const pending: Promise<unknown>[] = [];
+    const waitUntil = (promise: Promise<unknown>) => void pending.push(promise);
+    const first = heldWorker();
+    const second = heldWorker();
+    const options = { database: () => database, waitUntil, listRecoverableJobs };
+    const runtimeA = createHostedJobRuntime({ ...options, worker: first.worker });
+    const runtimeB = createHostedJobRuntime({ ...options, worker: second.worker });
+
+    const jobs = ['one', 'two', 'three'].map((prompt) =>
+      createJob({ kind: 'image_generate', prompt, providerId: 'chatgpt' }),
+    );
+    for (const job of jobs) runtimeA.worker.enqueueJob(job);
+    await vi.waitFor(() => expect(first.queued).toEqual([jobs[0].id]));
+    // The others wait, queued and unleased, for an instance with room.
+    expect(runtimeB.takeQueued()).toBe(1);
+    await vi.waitFor(() => expect(second.queued).toEqual([jobs[1].id]));
+
+    // The first job finishes on A, which then takes the third.
+    database.query("UPDATE jobs SET status = 'completed' WHERE id = ?").run(jobs[0].id);
+    await first.finish();
+    await vi.waitFor(() => expect(first.queued).toEqual([jobs[0].id, jobs[2].id]));
+    expect(second.queued).toEqual([jobs[1].id]);
+  });
+
+  it('takes no new job late in its 15 minutes, leaving it for a fresh instance', async () => {
+    database
+      .query("UPDATE jobs SET status = 'cancelled' WHERE status IN ('queued', 'running')")
+      .run();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const pending: Promise<unknown>[] = [];
+      const waitUntil = (promise: Promise<unknown>) => void pending.push(promise);
+      const busy = heldWorker();
+      const fresh = heldWorker();
+      const options = { database: () => database, waitUntil, listRecoverableJobs };
+      const runtimeA = createHostedJobRuntime({ ...options, worker: busy.worker });
+      const runtimeB = createHostedJobRuntime({ ...options, worker: fresh.worker });
+
+      const early = createJob({ kind: 'image_generate', prompt: 'early', providerId: 'chatgpt' });
+      const late = createJob({ kind: 'image_generate', prompt: 'late', providerId: 'chatgpt' });
+      runtimeA.worker.enqueueJob(early);
+      await vi.waitFor(() => expect(busy.queued).toEqual([early.id]));
+
+      // Eleven minutes on, the first job ends: too late for A to start another.
+      vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+      database.query("UPDATE jobs SET status = 'completed' WHERE id = ?").run(early.id);
+      await busy.finish();
+      await Promise.all(pending.splice(0));
+      expect(busy.queued).toEqual([early.id]);
+      expect(runtimeB.takeQueued()).toBe(1);
+      await vi.waitFor(() => expect(fresh.queued).toEqual([late.id]));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

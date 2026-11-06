@@ -146,10 +146,17 @@ export async function createHostedStudio(): Promise<StudioAppInstance> {
     });
     sweep = runtime.sweep;
 
-    // Upload whatever a request wrote (references, thumbnails, installed style packs).
+    // Upload whatever a request wrote (references, thumbnails, installed style packs), and let an
+    // instance with room take a queued job, so the queue spreads over the instances serving
+    // requests.
     app.use('*', async (c, next) => {
       await next();
       if (c.req.method !== 'GET' || c.req.path.startsWith('/library/')) syncLibrary();
+      try {
+        runtime.takeQueued();
+      } catch (error) {
+        log('warn', 'hosted', `Taking a queued job failed: ${String(error)}`);
+      }
     });
 
     // Thumbnails are served without downloading the full-size source when one already exists.
