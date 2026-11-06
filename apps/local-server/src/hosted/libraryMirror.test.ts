@@ -80,6 +80,9 @@ function fakeBucket() {
   return { objects, client: client as unknown as S3Client };
 }
 
+// The machine running the tests has its own disk; only the disk tests fake one.
+const noDisk = () => null;
+
 const roots: string[] = [];
 function instanceRoot() {
   const root = mkdtempSync(path.join(tmpdir(), 'cozy-mirror-'));
@@ -104,8 +107,8 @@ describe('hosted Library mirror', () => {
     const { objects, client } = fakeBucket();
     const rootA = instanceRoot();
     const rootB = instanceRoot();
-    const a = createLibraryMirror({ root: rootA, bucket: 'test', client });
-    const b = createLibraryMirror({ root: rootB, bucket: 'test', client });
+    const a = createLibraryMirror({ root: rootA, bucket: 'test', client, diskSpace: noDisk });
+    const b = createLibraryMirror({ root: rootB, bucket: 'test', client, diskSpace: noDisk });
     const refresh = () => b.hydrateFolders('Extensions/', 'extension.json');
     const pack = path.join(rootB, 'Extensions', 'cozy.pack-1');
     const runtime = path.join(pack, 'runtime.json');
@@ -155,7 +158,7 @@ describe('hosted Library mirror', () => {
     objects.set('Library/assets/cat 1.png', { body: encoder.encode('cat'), etag: '"a"' });
     objects.set('Library/assets/dog.png', { body: encoder.encode('dog'), etag: '"b"' });
     const root = instanceRoot();
-    const mirror = createLibraryMirror({ root, bucket: 'test', client });
+    const mirror = createLibraryMirror({ root, bucket: 'test', client, diskSpace: noDisk });
     const at = (key: string) => path.join(root, ...key.split('/'));
 
     // Archived and restored before one sync: both moves apply, in order.
@@ -177,7 +180,13 @@ describe('hosted Library mirror', () => {
   it('drops uploaded images past the local budget but keeps them in object storage', async () => {
     const { objects, client } = fakeBucket();
     const root = instanceRoot();
-    const mirror = createLibraryMirror({ root, bucket: 'test', client, localBudgetBytes: 10 });
+    const mirror = createLibraryMirror({
+      root,
+      bucket: 'test',
+      client,
+      localBudgetBytes: 10,
+      diskSpace: noDisk,
+    });
     const older = path.join(root, 'Library', 'older.png');
     const newer = path.join(root, 'Library', 'newer.png');
     const packThumbnail = path.join(root, 'Extensions', 'cozy.pack-1', 'thumbnails', 'SP-1.webp');
@@ -207,10 +216,79 @@ describe('hosted Library mirror', () => {
     expect(await mirror.hydrate(packThumbnail)).toBe(true);
   });
 
+  it('makes room on a nearly full disk as soon as reads fill it, without waiting for a sync', async () => {
+    const { objects, client } = fakeBucket();
+    const encoder = new TextEncoder();
+    objects.set('Library/a.png', { body: encoder.encode('aaaaaaaaaa'), etag: '"a"' });
+    objects.set('Library/b.png', { body: encoder.encode('bbbbbbbbbb'), etag: '"b"' });
+    const root = instanceRoot();
+    // A 400 MB disk: the reserve is 100 MB. It reads as full once both images are down.
+    let free = 200 * 1024 * 1024;
+    const mirror = createLibraryMirror({
+      root,
+      bucket: 'test',
+      client,
+      diskSpace: () => ({ free, total: 400 * 1024 * 1024 }),
+    });
+    const a = path.join(root, 'Library', 'a.png');
+    const b = path.join(root, 'Library', 'b.png');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(await mirror.hydrate(a)).toBe(true);
+    // Read three minutes ago, so no job is using it now.
+    vi.setSystemTime(Date.now() + 3 * 60_000);
+    free = 50 * 1024 * 1024;
+    expect(await mirror.hydrate(b)).toBe(true);
+    // The idle copy went to make room; the one just read for a job stays.
+    expect(existsSync(a)).toBe(false);
+    expect(existsSync(b)).toBe(true);
+    expect(objects.has('Library/a.png')).toBe(true);
+    expect(mirror.knownToExist(a)).toBe(true);
+    expect(mirror.usage().disk?.free).toBe(free);
+  });
+
+  it('a sync that runs out of time stops starting uploads and leaves the rest for the next', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { objects, client } = fakeBucket();
+    const slow = {
+      async send(command: unknown) {
+        // Each upload takes a minute of the time box.
+        if (command instanceof PutObjectCommand) vi.setSystemTime(Date.now() + 60_000);
+        return client.send(command as never);
+      },
+    } as unknown as S3Client;
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({
+      root,
+      bucket: 'test',
+      client: slow,
+      syncTimeBoxMs: 90_000,
+      diskSpace: noDisk,
+    });
+    for (let i = 0; i < 20; i += 1) write(root, `Library/image-${i}.png`, `image ${i}`);
+
+    const first = await mirror.sync();
+    expect(first.uploaded).toBeGreaterThan(0);
+    expect(first.uploaded).toBeLessThan(20);
+    // Each later sync takes up the rest, until everything is stored.
+    let total = first.uploaded;
+    let passes = 1;
+    for (; passes < 20 && total < 20; passes += 1) total += (await mirror.sync()).uploaded;
+    expect(passes).toBeGreaterThan(2);
+    expect(total).toBe(20);
+    expect(objects.size).toBe(20);
+  });
+
   it('uploads an edited image before dropping its local copy', async () => {
     const { client } = fakeBucket();
     const root = instanceRoot();
-    const mirror = createLibraryMirror({ root, bucket: 'test', client, localBudgetBytes: 0 });
+    const mirror = createLibraryMirror({
+      root,
+      bucket: 'test',
+      client,
+      localBudgetBytes: 0,
+      diskSpace: noDisk,
+    });
     const image = path.join(root, 'Library', 'draft.png');
 
     write(root, 'Library/draft.png', 'first');

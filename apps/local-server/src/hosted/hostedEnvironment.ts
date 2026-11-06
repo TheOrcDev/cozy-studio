@@ -17,6 +17,10 @@ export function applyHostedEnvironment(env: NodeJS.ProcessEnv = process.env) {
   env.STUDIO_DATABASE_URL ??= env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
   // ChatGPT is the hosted provider; one image at a time matches the local default.
   env.STUDIO_MAX_CONCURRENT_JOBS ??= '2';
+  // The platform keeps its own logs; local ones only need to cover the last moments, and the
+  // instance disk is small (the local default keeps up to 210 MB of them).
+  env.STUDIO_LOG_MAX_BYTES ??= String(2 * 1024 * 1024);
+  env.STUDIO_LOG_HISTORY_FILES ??= '2';
 }
 
 export function requireHostedSetting(name: string, env: NodeJS.ProcessEnv = process.env) {

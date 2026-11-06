@@ -89,6 +89,14 @@ export async function createHostedStudio(): Promise<StudioAppInstance> {
     remove: (filePath) => mirror.removeRemote(filePath),
   });
   const syncLibrary = () => background(mirror.sync(), 'Storage upload');
+  const reportDisk = (when: string) => {
+    const { disk, images } = mirror.usage();
+    const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
+    console.info(
+      `Instance disk (${when}): ${disk ? `${mb(disk.free)} MB free of ${mb(disk.total)} MB` : 'unknown'}, local images ${mb(images)} MB.`,
+    );
+  };
+  reportDisk('start');
   // Extension listings scan manifests on disk. Every other style pack file downloads when first
   // read, and a sync afterwards keeps downloaded images within the local budget.
   await mirror.hydrateFolders(EXTENSIONS_PREFIX, EXTENSION_MANIFEST_FILE);
@@ -197,6 +205,8 @@ export async function createHostedStudio(): Promise<StudioAppInstance> {
       if (!sameSecret(c.req.param('secret'), sweepSecret)) return c.json({ ok: false }, 404);
       const result = sweep?.() ?? { adopted: 0 };
       pruneHostedEvents(getDb());
+      mirror.trim();
+      reportDisk('sweep');
       syncLibrary();
       return c.json({ ok: true, ...result });
     });

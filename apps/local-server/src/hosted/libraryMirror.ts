@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statfsSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -27,6 +28,9 @@ import {
 // downloaded yet.
 // An instance's disk is small and fixed, while the bucket is not, so once local images pass a budget
 // the least recently used ones that are already uploaded are dropped and downloaded again on demand.
+// The disk's real free space is checked too (its size is not documented and may be smaller than the
+// budget), and trimming does not wait for a whole sync: a busy instance's sync can outlast the
+// platform's 15 minute limit for background work and be stopped before it gets to the end.
 
 const EXCLUDED_SEGMENTS = ['/.studio/logs/', '/logs/history/'];
 const EXCLUDED_SUFFIXES = ['.tmp', '.partial', '.sqlite', '.sqlite-wal', '.sqlite-shm'];
@@ -37,11 +41,34 @@ const LISTING_GRACE_MS = 10_000;
 const EVICTABLE_SUFFIXES = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const PINNED_SEGMENTS = ['/.studio/'];
 const DEFAULT_LOCAL_BUDGET_BYTES = 256 * 1024 * 1024;
+// Free space to keep on the disk: a quarter of a small one, between these bounds.
+const MIN_FREE_BYTES = 96 * 1024 * 1024;
+const MAX_FREE_BYTES = 512 * 1024 * 1024;
+const FREE_SHARE = 0.25;
+// A copy read this recently may be in use by a job under way; making room never takes it.
+const IN_USE_MS = 2 * 60 * 1000;
+// One sync stops starting uploads after this long; what is left goes in the next one.
+const DEFAULT_SYNC_TIME_BOX_MS = 8 * 60 * 1000;
 const TRANSFER_CONCURRENCY = 8;
 
 interface MirroredFile {
   size: number;
   mtimeMs: number;
+}
+
+export interface DiskSpace {
+  free: number;
+  total: number;
+}
+
+/** The disk under a folder, or null where the platform cannot tell. */
+export function diskSpaceAt(directory: string): DiskSpace | null {
+  try {
+    const stats = statfsSync(directory);
+    return { free: stats.bavail * stats.bsize, total: stats.blocks * stats.bsize };
+  } catch {
+    return null;
+  }
 }
 
 export interface LibraryMirror {
@@ -71,6 +98,13 @@ export interface LibraryMirror {
   removeRemote(filePath: string): void;
   /** Uploads new or changed files and deletes remote copies of files removed here. */
   sync(): Promise<{ uploaded: number; deleted: number }>;
+  /**
+   * Drops uploaded images, least recently used first, until local images are within the budget and
+   * the disk keeps its free reserve. Returns how many bytes went.
+   */
+  trim(): number;
+  /** The disk's free and total bytes and the bytes of local images, for logs. */
+  usage(): { disk: DiskSpace | null; images: number };
 }
 
 export function createLibraryMirror({
@@ -78,12 +112,18 @@ export function createLibraryMirror({
   bucket,
   client = new S3Client({ forcePathStyle: true }),
   localBudgetBytes = DEFAULT_LOCAL_BUDGET_BYTES,
+  diskSpace = () => diskSpaceAt(root),
+  syncTimeBoxMs = DEFAULT_SYNC_TIME_BOX_MS,
 }: {
   root: string;
   bucket: string;
   client?: S3Client;
   /** Local bytes of images to keep before uploaded ones are dropped. */
   localBudgetBytes?: number;
+  /** The disk's free and total bytes now; null when unknown (then only the budget applies). */
+  diskSpace?: () => DiskSpace | null;
+  /** How long one sync keeps starting uploads before leaving the rest for the next. */
+  syncTimeBoxMs?: number;
 }): LibraryMirror {
   const synced = new Map<string, MirroredFile>();
   const knownRemote = new Set<string>();
@@ -162,6 +202,8 @@ export function createLibraryMirror({
       const stat = statSync(filePath);
       synced.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs });
       knownRemote.add(key);
+      // Reads can fill the disk between syncs: make room as soon as it runs short.
+      if (diskShortfall() > 0) trim();
       return true;
     } catch (error) {
       if (isMissing(error)) {
@@ -173,6 +215,7 @@ export function createLibraryMirror({
   };
 
   const hydrate = async (filePath: string) => {
+    readAt.set(filePath, Date.now());
     if (existsSync(filePath)) return true;
     const key = keyFor(filePath);
     if (!key || !isMirrored(filePath)) return false;
@@ -260,8 +303,22 @@ export function createLibraryMirror({
     );
   };
 
+  // The bytes still to free so the disk keeps its reserve, or 0.
+  const diskShortfall = () => {
+    const disk = diskSpace();
+    if (!disk || disk.total <= 0) return 0;
+    const reserve = Math.max(MIN_FREE_BYTES, Math.min(MAX_FREE_BYTES, disk.total * FREE_SHARE));
+    return Math.max(0, reserve - disk.free);
+  };
+
+  // Each local copy's last read, so making room for the disk spares copies a job may be using.
+  const readAt = new Map<string, number>();
+
   const evictBeyondBudget = (files: string[]) => {
     let total = 0;
+    let freed = 0;
+    let shortfall = diskShortfall();
+    const now = Date.now();
     const candidates: { filePath: string; key: string; size: number; usedAt: number }[] = [];
     for (const filePath of files) {
       const stat = statSync(filePath, { throwIfNoEntry: false });
@@ -280,14 +337,27 @@ export function createLibraryMirror({
     }
     candidates.sort((left, right) => left.usedAt - right.usedAt);
     for (const candidate of candidates) {
-      if (total <= localBudgetBytes) return;
+      if (total <= localBudgetBytes && shortfall <= 0) break;
+      // Past the budget the oldest go as before; for disk room only, copies in use stay.
+      const inUse = now - (readAt.get(candidate.filePath) ?? 0) < IN_USE_MS;
+      if (total <= localBudgetBytes && inUse) continue;
       rmSync(candidate.filePath, { force: true });
+      readAt.delete(candidate.filePath);
       // Forget the local copy instead of treating it as a deletion, so sync keeps the remote one.
       synced.delete(candidate.filePath);
       knownRemote.add(candidate.key);
       missingRemote.delete(candidate.key);
       total -= candidate.size;
+      shortfall -= candidate.size;
+      freed += candidate.size;
     }
+    return freed;
+  };
+
+  const trim = () => {
+    const files: string[] = [];
+    walk(root, files);
+    return evictBeyondBudget(files);
   };
 
   // Sequential, so a file archived and restored before one sync moves twice in order.
@@ -321,8 +391,10 @@ export function createLibraryMirror({
     return deleted;
   };
 
-  const syncOnce = async () => {
+  const syncOnce = async (deadline: number) => {
     const remoteDeleted = await applyPendingRemote();
+    // Room first: what is already uploaded can go before anything new is read for upload.
+    trim();
     const files: string[] = [];
     walk(root, files);
     const present = new Set(files);
@@ -336,7 +408,10 @@ export function createLibraryMirror({
       if (previous && previous.size === stat.size && previous.mtimeMs === stat.mtimeMs) continue;
       changed.push({ filePath, key, size: stat.size, mtimeMs: stat.mtimeMs });
     }
+    let uploaded = 0;
     await eachLimited(changed, TRANSFER_CONCURRENCY, async ({ filePath, key, size, mtimeMs }) => {
+      // Past the time box the rest waits for the next sync, so this one ends and trims.
+      if (Date.now() > deadline) return;
       const put = await client.send(
         new PutObjectCommand({
           Bucket: bucket,
@@ -349,6 +424,7 @@ export function createLibraryMirror({
       synced.set(filePath, { size, mtimeMs });
       knownRemote.add(key);
       missingRemote.delete(key);
+      uploaded += 1;
     });
     for (const filePath of [...synced.keys()]) {
       if (present.has(filePath)) continue;
@@ -361,7 +437,11 @@ export function createLibraryMirror({
       deleted += 1;
     }
     evictBeyondBudget(files.filter((filePath) => existsSync(filePath)));
-    return { uploaded: changed.length, deleted: deleted + remoteDeleted };
+    return {
+      uploaded,
+      deleted: deleted + remoteDeleted,
+      finished: uploaded === changed.length,
+    };
   };
 
   const sync = () => {
@@ -370,14 +450,17 @@ export function createLibraryMirror({
       return syncing;
     }
     syncing = (async () => {
+      const deadline = Date.now() + syncTimeBoxMs;
       let total = { uploaded: 0, deleted: 0 };
       do {
         syncAgain = false;
-        const result = await syncOnce();
+        const result = await syncOnce(deadline);
         total = {
           uploaded: total.uploaded + result.uploaded,
           deleted: total.deleted + result.deleted,
         };
+        // Out of time: stop here; the next sync takes what is left.
+        if (!result.finished || Date.now() > deadline) break;
       } while (syncAgain);
       return total;
     })().finally(() => {
@@ -479,6 +562,18 @@ export function createLibraryMirror({
     moveRemote: (from, to) => queueRemote(from, to),
     removeRemote: (filePath) => queueRemote(filePath, null),
     sync,
+    trim,
+    usage() {
+      const files: string[] = [];
+      walk(root, files);
+      let images = 0;
+      for (const filePath of files) {
+        const key = keyFor(filePath);
+        if (!key || !isEvictable(key)) continue;
+        images += statSync(filePath, { throwIfNoEntry: false })?.size ?? 0;
+      }
+      return { disk: diskSpace(), images };
+    },
   };
 }
 
