@@ -195,6 +195,12 @@ export function createLibraryMirror({
       const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
       const bytes = await object.Body?.transformToByteArray();
       if (!bytes) return false;
+      // An empty stored image is one an outage emptied, not the image: it is missing, so a read
+      // fails as missing rather than handing a provider an empty reference.
+      if (bytes.length === 0 && isEvictable(key)) {
+        missingRemote.set(key, Date.now());
+        return false;
+      }
       rememberEtag(key, object.ETag);
       mkdirSync(path.dirname(filePath), { recursive: true });
       // Written beside it and renamed into place, so a failed write (a full disk) never leaves a

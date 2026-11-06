@@ -299,6 +299,22 @@ describe('hosted Library mirror', () => {
     expect(readFileSync(golden, 'utf8')).toBe('golden-image');
   });
 
+  it('treats an image stored empty as missing instead of writing an empty copy', async () => {
+    const { objects, client } = fakeBucket();
+    objects.set('Library/emptied.png', { body: new Uint8Array(0), etag: '"e"' });
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({ root, bucket: 'test', client, diskSpace: noDisk });
+    const emptied = path.join(root, 'Library', 'emptied.png');
+    expect(await mirror.hydrate(emptied)).toBe(false);
+    expect(existsSync(emptied)).toBe(false);
+    // Once the owner puts the image back, the next read after the missing window finds it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    objects.set('Library/emptied.png', { body: new TextEncoder().encode('back'), etag: '"b"' });
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await mirror.hydrate(emptied)).toBe(true);
+    expect(readFileSync(emptied, 'utf8')).toBe('back');
+  });
+
   it('leaves no partial file behind when a download cannot be written', async () => {
     const { objects, client } = fakeBucket();
     const encoder = new TextEncoder();
