@@ -314,6 +314,21 @@ describe('hosted Library mirror', () => {
     expect(new TextDecoder().decode(objects.get('Library/big.png')!.body)).toBe('big-image');
   });
 
+  it('believes a file missing only for a while, so a late upload from another instance is found', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { objects, client } = fakeBucket();
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({ root, bucket: 'test', client, diskSpace: noDisk });
+    const late = path.join(root, 'Library', 'late.png');
+    expect(await mirror.hydrate(late)).toBe(false);
+    expect(mirror.knownToExist(late)).toBe(false);
+    // The other instance uploads it; a minute later it is asked for again and found.
+    objects.set('Library/late.png', { body: new TextEncoder().encode('late'), etag: '"l"' });
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(mirror.knownToExist(late)).toBe(true);
+    expect(await mirror.hydrate(late)).toBe(true);
+  });
+
   it('uploads an edited image before dropping its local copy', async () => {
     const { client } = fakeBucket();
     const root = instanceRoot();

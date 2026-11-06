@@ -13,7 +13,7 @@ import { getSettings } from '../config';
 import { getDb } from '../db/connection';
 import { listRecoverableJobs } from '../db/jobs';
 import { migrateDb } from '../db/migrations';
-import { setStudioEventSink } from '../events';
+import { setStudioEventSink, subscribeEvents } from '../events';
 import { createExtensionStore, resolveExtensionSources } from '../extensionStore';
 import { resolvePublicLibraryAssetRequest } from '../libraries';
 import { resolveLibraryPathFromRoot, resolvePublicLibraryPath } from '../library';
@@ -89,6 +89,11 @@ export async function createHostedStudio(): Promise<StudioAppInstance> {
     remove: (filePath) => mirror.removeRemote(filePath),
   });
   const syncLibrary = () => background(mirror.sync(), 'Storage upload');
+  // A finished image goes up at once. Waiting for the queue to drain left it unreachable from
+  // other instances for as long as the queue stayed busy, past the platform's 15 minute limit.
+  subscribeEvents((event) => {
+    if (event.type === 'job.completed') syncLibrary();
+  });
   const reportDisk = (when: string) => {
     const { disk, images } = mirror.usage();
     const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));

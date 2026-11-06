@@ -38,6 +38,9 @@ const EXCLUDED_SUFFIXES = ['.tmp', '.partial', '.sqlite', '.sqlite-wal', '.sqlit
 const MTIME_METADATA = 'cozy-mtime-ms';
 // A copy written this recently may not be in a listing yet, so its absence proves nothing.
 const LISTING_GRACE_MS = 10_000;
+// A file found missing is believed missing this long; then it is asked for again. A new image
+// written on another instance can be missing for a while until that instance uploads it.
+const MISSING_TTL_MS = 30_000;
 // Only images are dropped: every read of one hydrates it first. Studio state stays.
 const EVICTABLE_SUFFIXES = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const PINNED_SEGMENTS = ['/.studio/'];
@@ -575,7 +578,10 @@ export function createLibraryMirror({
     knownToExist(filePath) {
       if (existsSync(filePath)) return true;
       const key = keyFor(filePath);
-      return key ? knownRemote.has(key) || !missingRemote.has(key) : false;
+      if (!key) return false;
+      if (knownRemote.has(key)) return true;
+      const missingSince = missingRemote.get(key);
+      return missingSince === undefined || Date.now() - missingSince >= MISSING_TTL_MS;
     },
     moveRemote: (from, to) => queueRemote(from, to),
     removeRemote: (filePath) => queueRemote(filePath, null),
