@@ -420,6 +420,9 @@ export function createLibraryMirror({
     const remoteDeleted = await applyPendingRemote();
     // Room first: what is already uploaded can go before anything new is read for upload.
     trim();
+    // What this instance held before the walk: only those can have been deleted locally. A copy a
+    // read downloads while this sync runs is missing from the walk but still in object storage.
+    const held = new Set(synced.keys());
     const files: string[] = [];
     walk(root, files);
     const present = new Set(files);
@@ -454,7 +457,7 @@ export function createLibraryMirror({
       uploaded += 1;
     });
     for (const filePath of [...synced.keys()]) {
-      if (present.has(filePath)) continue;
+      if (present.has(filePath) || !held.has(filePath) || existsSync(filePath)) continue;
       const key = keyFor(filePath);
       synced.delete(filePath);
       if (!key) continue;

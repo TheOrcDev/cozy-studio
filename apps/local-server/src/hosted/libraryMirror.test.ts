@@ -299,6 +299,34 @@ describe('hosted Library mirror', () => {
     expect(readFileSync(golden, 'utf8')).toBe('golden-image');
   });
 
+  it('keeps a stored image that a read downloads while a sync is running', async () => {
+    const { objects, client } = fakeBucket();
+    const encoder = new TextEncoder();
+    objects.set('Library/reference.png', { body: encoder.encode('reference'), etag: '"r"' });
+    // Uploads wait until the test lets them through, so the read lands mid-sync.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const gated = {
+      async send(command: unknown) {
+        if (command instanceof PutObjectCommand) await gate;
+        return client.send(command as PutObjectCommand);
+      },
+    } as unknown as S3Client;
+    const root = instanceRoot();
+    const mirror = createLibraryMirror({ root, bucket: 'test', client: gated, diskSpace: noDisk });
+    write(root, 'Library/new.png', 'new-image');
+
+    const syncing = mirror.sync();
+    // A job's reference downloads after the sync listed the disk.
+    await vi.waitFor(() => expect(existsSync(path.join(root, 'Library', 'new.png'))).toBe(true));
+    expect(await mirror.hydrate(path.join(root, 'Library', 'reference.png'))).toBe(true);
+    release();
+    await syncing;
+
+    expect(objects.has('Library/reference.png')).toBe(true);
+    expect(objects.has('Library/new.png')).toBe(true);
+  });
+
   it('treats an image stored empty as missing instead of writing an empty copy', async () => {
     const { objects, client } = fakeBucket();
     objects.set('Library/emptied.png', { body: new Uint8Array(0), etag: '"e"' });
