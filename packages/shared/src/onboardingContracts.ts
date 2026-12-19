@@ -1,4 +1,4 @@
-import type { GenerationProviderId } from './generationContracts';
+import { DEFAULT_GENERATION_PROVIDER_ID, type GenerationProviderId } from './generationContracts';
 import { type ServerText } from './serverMessages';
 
 export type OnboardingPrimaryCta =
@@ -99,7 +99,7 @@ export interface OnboardingProbe {
 }
 
 function selectedProvider(facts: OnboardingFacts): GenerationProviderId {
-  return facts.selectedProviderId ?? 'chatgpt';
+  return facts.selectedProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
 }
 
 function chatgptConnected(facts: OnboardingFacts) {

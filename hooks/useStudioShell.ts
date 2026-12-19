@@ -65,6 +65,7 @@ import { useWorkspaceStrip } from './useWorkspaceStrip';
 import { usePreferredWorkflow } from './usePreferredWorkflow';
 import { selectProviderReadiness } from '../lib/providerReadiness';
 import { localizedChatgptUsage } from '../lib/chatgptUsageCopy';
+import { DEFAULT_GENERATION_PROVIDER_ID } from '../packages/shared/src/generationContracts';
 import { GOOGLE_NANO_BANANA_3_MODEL } from '../packages/shared/src/googleImageContract';
 import { runWorkspaceSwitchLifecycle } from '../lib/workspaceLifecycle';
 import { materializeCatalogEntryImageWithConfig } from '../lib/studioCatalogImageAdapter';
@@ -143,7 +144,8 @@ function useCodexTransports(studioSettings: ReturnType<typeof useStudioSettings>
     const preflight = studioSettings.data.providerDomain.runtimePreflight?.providers.find(
       (provider) =>
         provider.providerId ===
-        (studioSettings.data.settingsDomain.settings?.defaultProviderId ?? 'chatgpt'),
+        (studioSettings.data.settingsDomain.settings?.defaultProviderId ??
+          DEFAULT_GENERATION_PROVIDER_ID),
     );
     if (!preflight?.availableRuntimeKinds) return undefined;
     return preflight.availableRuntimeKinds.filter(
@@ -490,7 +492,7 @@ export function useStudioShell(): StudioShellController {
 
   const selectedProviderId = studioSettings.data.settingsDomain.settings?.defaultProviderId;
   // The initial label is not a selection. Never submit until Settings has supplied the id.
-  const activeProviderId = selectedProviderId ?? 'chatgpt';
+  const activeProviderId = selectedProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
   const { capabilities: providerCapabilities, runtimePreflight: providerRuntimePreflight } =
     studioSettings.data.providerDomain;
   const defaultGoogleImageModel =

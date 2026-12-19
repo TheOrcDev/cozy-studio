@@ -49,3 +49,13 @@ it('advertises an extension schema without patterns RE2 cannot compile and keeps
   expect(original).toEqual(before);
   expect(new RegExp(original.properties.slug.pattern, 'u').test('-bad')).toBe(false);
 });
+
+it('defaults studio_generate providerId to Google Nano Banana', () => {
+  const parsed = studioMcpTools.studio_plan_generation.schema.parse({
+    prompt: 'A quiet forest',
+    tags: ['cover', 'forest'],
+    collection: 'Covers',
+    workspaceId: 'default',
+  });
+  expect(parsed.providerId).toBe('google');
+});

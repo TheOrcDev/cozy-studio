@@ -1,11 +1,12 @@
 import type { GeneratedImage, ImageGenerationConfig } from '../types';
-import type {
-  EditableStudioSettings,
-  GenerationProviderId,
-  GenerationTaskAssetRef,
-  Job as StudioJob,
-  CreateJobRequest,
-  JobBatchSummary,
+import {
+  DEFAULT_GENERATION_PROVIDER_ID,
+  type EditableStudioSettings,
+  type GenerationProviderId,
+  type GenerationTaskAssetRef,
+  type Job as StudioJob,
+  type CreateJobRequest,
+  type JobBatchSummary,
 } from '../packages/shared/src';
 import {
   resolveCodexHttpImageModel,
@@ -172,7 +173,7 @@ export function resolveLocalGenerationProviderId({
   providerId?: GenerationProviderId | null;
   settings?: Pick<EditableStudioSettings, 'defaultProviderId'> | null;
 }): GenerationProviderId {
-  return providerId ?? settings?.defaultProviderId ?? 'chatgpt';
+  return providerId ?? settings?.defaultProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
 }
 
 export function createLocalRunBatchId(now = Date.now, random = Math.random) {

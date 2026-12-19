@@ -29,6 +29,9 @@ export const BUILT_IN_GENERATION_PROVIDERS = [
 export type BuiltInGenerationProvider = (typeof BUILT_IN_GENERATION_PROVIDERS)[number];
 export type GenerationProviderId = BuiltInGenerationProvider | (string & {});
 
+/** Studio's default Generation Provider when none is selected or persisted. Google is Nano Banana. */
+export const DEFAULT_GENERATION_PROVIDER_ID: BuiltInGenerationProvider = 'google';
+
 export type ProviderRuntimeKind =
   | 'codex_app_server'
   | 'agent_cli'

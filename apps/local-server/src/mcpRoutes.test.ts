@@ -581,12 +581,12 @@ describe('Studio MCP boundary', () => {
       requestId: input.requestId,
       items: [
         {
-          providerId: 'chatgpt',
+          providerId: 'google',
           kind: 'image_edit',
           ...filed,
           sourceSpec: { ...filed.sourceSpec, assets: [{ localPath: '/managed/reference.png' }] },
         },
-        { providerId: 'chatgpt', kind: 'image_edit', ...filed },
+        { providerId: 'google', kind: 'image_edit', ...filed },
       ],
     });
     await call('studio_generate', input);
@@ -623,6 +623,7 @@ describe('Studio MCP boundary', () => {
       referenceIds: [],
       styles,
       styleMode: 'generate',
+      providerId: 'chatgpt',
       model: 'gpt-image-2',
     };
     for (const intentionalStylesV1 of [true, false]) {

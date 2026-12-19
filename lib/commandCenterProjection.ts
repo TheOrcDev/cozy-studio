@@ -3,7 +3,10 @@ import type {
   GenerationProviderCapabilitiesResponse,
   GenerationProviderRuntimePreflightResponse,
 } from '../packages/shared/src';
-import type { GenerationProviderId } from '../packages/shared/src/generationContracts';
+import {
+  DEFAULT_GENERATION_PROVIDER_ID,
+  type GenerationProviderId,
+} from '../packages/shared/src/generationContracts';
 import {
   isExtensionProviderId,
   listCustomProviderManifests,
@@ -230,7 +233,7 @@ export function buildStudioCommandCenterProjection({
   failedJobCount,
   isQueueOpen,
 }: BuildStudioCommandCenterProjectionArgs): StudioCommandCenterProjection {
-  const activeProviderId = settings?.defaultProviderId ?? 'chatgpt';
+  const activeProviderId = settings?.defaultProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
   const compactMode = Boolean(settings?.commandCenterCompactMode);
   const offline = statusItems.find((item) => item.key === 'backend')?.tone === 'danger';
   const provider = buildProviderProjection({

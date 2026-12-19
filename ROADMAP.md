@@ -1,6 +1,6 @@
 # Roadmap
 
-Cozy Studio is an open-source preview: a local-first, library-backed image studio with ChatGPT HTTP as the recommended provider and optional backend adapters.
+Cozy Studio is an open-source preview: a local-first, library-backed image studio with Google Nano Banana as the default generation provider, ChatGPT HTTP still available, and optional backend adapters.
 
 ## Priorities
 

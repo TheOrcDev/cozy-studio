@@ -15,7 +15,7 @@ export function applyHostedEnvironment(env: NodeJS.ProcessEnv = process.env) {
   env.XDG_DATA_HOME ??= `${HOSTED_ROOT}/data`;
   env.XDG_STATE_HOME ??= `${HOSTED_ROOT}/state`;
   env.STUDIO_DATABASE_URL ??= env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
-  // ChatGPT is the hosted provider; one image at a time matches the local default.
+  // One concurrent pair of jobs matches the local default; Google Nano Banana is the generation default.
   env.STUDIO_MAX_CONCURRENT_JOBS ??= '2';
   // The platform keeps its own logs; local ones only need to cover the last moments, and the
   // instance disk is small (the local default keeps up to 210 MB of them).

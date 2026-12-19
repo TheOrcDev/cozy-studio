@@ -43,7 +43,7 @@ Screenshots show the desktop interface on December 16, 2026. Installed packs and
 You need:
 
 - Bun on `PATH` for source checkouts. Install it yourself from <https://bun.sh/docs/installation>. Each platform-specific portable ZIP includes Bun; Cozy Studio never silent-installs Bun globally.
-- A supported provider account for real image jobs. ChatGPT is recommended; sign in through Settings → Providers. That login is not bundled.
+- A supported provider account for real image jobs. Google Nano Banana is the default; add a Gemini API key in Settings → Providers. ChatGPT remains available there. That login is not bundled.
 - A modern browser.
 - Optional, only for the Codex provider: Codex CLI from <https://github.com/openai/codex> with `codex login`.
 
@@ -80,7 +80,7 @@ After setup, an agent can drive Studio through the `cozy-studio-mcp` server: che
 
 ## First image
 
-1. Sign in with ChatGPT from the welcome screen or **Settings → Providers**. Codex CLI is not required for this connection.
+1. Add a Gemini API key for Google Nano Banana in **Settings → Providers**, or sign in with ChatGPT there if you prefer that provider. Codex CLI is not required.
 2. Open **Create** and choose **Default** in the workflow picker.
 3. Write a prompt. Optionally add a reference or open the style catalog and choose up to five styles.
 4. Check the provider and model in the Create footer, then select **Generate**.
@@ -100,7 +100,7 @@ Original PNG, JPEG and WebP files can contain the generation prompt and model as
 
 ## Status
 
-Cozy Studio is in open-source preview. ChatGPT HTTP is the recommended provider, and the user path is the browser with `bun run dev` or a portable launcher. The [roadmap](ROADMAP.md) lists the current priorities.
+Cozy Studio is in open-source preview. Google Nano Banana is the default generation provider, ChatGPT HTTP remains available, and the user path is the browser with `bun run dev` or a portable launcher. The [roadmap](ROADMAP.md) lists the current priorities.
 
 For feature requests, open an issue or a pull request. If this project is useful, star it or become a sponsor.
 

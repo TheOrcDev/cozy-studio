@@ -15,7 +15,7 @@ describe('studioSettings', () => {
       preferredWorkflow: 'default',
       outputDirectory: null,
       outputDirectoryId: null,
-      defaultProviderId: 'chatgpt',
+      defaultProviderId: 'google',
       defaultOutputMode: 'studio_library',
       autoDetectOutputSources: true,
       autoTagGenerated: true,

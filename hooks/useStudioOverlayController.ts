@@ -1,3 +1,4 @@
+import { DEFAULT_GENERATION_PROVIDER_ID } from '../packages/shared/src/generationContracts';
 import type {
   StudioConfirmationOverlayProps,
   StudioImageOverlaysProps,
@@ -168,7 +169,8 @@ export function buildStudioOverlayController({
       onInspectJob: activity.onInspectJob,
       onClearSelectedJob: activity.onClearSelectedJob,
       onRetryJob: activity.onRetryJob,
-      activeProviderId: settingsModule.settingsDomain.settings?.defaultProviderId ?? 'chatgpt',
+      activeProviderId:
+        settingsModule.settingsDomain.settings?.defaultProviderId ?? DEFAULT_GENERATION_PROVIDER_ID,
       handleExportLegacyWorkspaceSnapshot: vault.handleExportLegacyWorkspaceSnapshot,
       onboarding: onboarding.controller,
       chatgptUsage: onboarding.chatgptUsage,

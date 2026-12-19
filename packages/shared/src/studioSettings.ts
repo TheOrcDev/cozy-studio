@@ -1,6 +1,6 @@
 import type { CodexServiceTier } from './types';
 import { HELPER_ID_PATTERN } from './helpers/limits';
-import type { GenerationProviderId } from './generationContracts';
+import { DEFAULT_GENERATION_PROVIDER_ID, type GenerationProviderId } from './generationContracts';
 import { isPreferredWorkflow, type PreferredWorkflow } from './workflowCatalog';
 import { normalizeDisabledWorkflowModules, type WorkflowModuleId } from './workflowModules';
 import { isRecord } from './types';
@@ -338,7 +338,7 @@ export function createDefaultEditableStudioSettings(): EditableStudioSettings {
     preferredWorkflow: 'default',
     outputDirectory: null,
     outputDirectoryId: null,
-    defaultProviderId: 'chatgpt',
+    defaultProviderId: DEFAULT_GENERATION_PROVIDER_ID,
     defaultOutputMode: 'studio_library',
     autoDetectOutputSources: true,
     notifyOnUpdates: false,

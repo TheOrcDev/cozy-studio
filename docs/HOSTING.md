@@ -2,7 +2,7 @@
 
 Run your Studio as a Neon Function with the UI on Vercel, use it from any browser, and let your agents generate through MCP. Local mode is unaffected. The design is in [ADR 0023](adr/0023-hosted-studio-on-neon-and-vercel.md).
 
-Hosted Studio is for one owner. ChatGPT is the hosted provider.
+Hosted Studio is for one owner. Google Nano Banana is the default generation provider; ChatGPT remains available.
 
 ## What you need
 
