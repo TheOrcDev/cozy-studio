@@ -105,5 +105,30 @@ export function createSealedSubscriptionAuthStore({
       const row = readRow(providerId);
       writeSealed(providerId, row?.sealed ?? null, true);
     },
+    claimRefresh(providerId, owner, ttlMs) {
+      const at = now();
+      return (
+        database
+          .query(
+            `INSERT INTO provider_credential_leases (provider_id, owner, expires_at) VALUES (?, ?, ?)
+             ON CONFLICT (provider_id) DO UPDATE SET owner = excluded.owner,
+               expires_at = excluded.expires_at
+             WHERE provider_credential_leases.owner = ?
+               OR provider_credential_leases.expires_at < ?`,
+          )
+          .run(
+            providerId,
+            owner,
+            new Date(at.getTime() + ttlMs).toISOString(),
+            owner,
+            at.toISOString(),
+          ).changes === 1
+      );
+    },
+    releaseRefresh(providerId, owner) {
+      database
+        .query('DELETE FROM provider_credential_leases WHERE provider_id = ? AND owner = ?')
+        .run(providerId, owner);
+    },
   };
 }

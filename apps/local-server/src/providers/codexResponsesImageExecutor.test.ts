@@ -388,15 +388,20 @@ describe('ChatGPT responses image executor and captured Codex HTTP jobs', () => 
     },
   );
 
-  it('invalidates rejected credentials and redacts the access token from the error', async () => {
-    const invalidations: string[] = [];
+  it('renews rejected credentials once and redacts both access tokens from the error', async () => {
+    const bearers: string[] = [];
+    const renewAccessToken = vi.fn(async () => 'codex-renewed');
     const executor = createChatgptResponsesImageExecutor({
       getAccessToken: async () => 'codex-secret',
-      invalidateAccessToken: (message) => invalidations.push(message),
-      fetch: async () =>
-        new Response(JSON.stringify({ error: { message: 'rejected codex-secret' } }), {
-          status: 401,
-        }),
+      renewAccessToken,
+      fetch: async (_url, init) => {
+        const bearer = String((init?.headers as Record<string, string> | undefined)?.Authorization);
+        bearers.push(bearer);
+        return new Response(
+          JSON.stringify({ error: { message: `rejected ${bearer.slice('Bearer '.length)}` } }),
+          { status: 401 },
+        );
+      },
       resolveLibraryPath: (...segments) => `D:/studio-library/${segments.join('/')}`,
       mkdir: (() => undefined) as typeof import('node:fs').mkdirSync,
       writeFile: (() => undefined) as typeof import('node:fs').writeFileSync,
@@ -418,7 +423,8 @@ describe('ChatGPT responses image executor and captured Codex HTTP jobs', () => 
       code: 'invalid_grant',
       message: expect.stringContaining('rejected [redacted]'),
     });
-    expect(invalidations).toEqual([expect.stringContaining('rejected [redacted]')]);
+    expect(renewAccessToken).toHaveBeenCalledExactlyOnceWith('codex-secret');
+    expect(bearers).toEqual(['Bearer codex-secret', 'Bearer codex-renewed']);
   });
 
   it('rejects source images beyond the HTTP limit before reading credentials', async () => {

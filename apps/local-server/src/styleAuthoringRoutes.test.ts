@@ -167,22 +167,22 @@ describe('Studio ChatGPT style authoring', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('redacts rejected HTTP diagnostics and invalidates rejected credentials without retries', async () => {
-    const invalidateAccessToken = vi.fn();
+  it('redacts rejected HTTP diagnostics and renews rejected credentials once', async () => {
+    const renewAccessToken = vi.fn(async () => 'renewed-token');
     const fetch = vi.fn(async () => new Response('private-token', { status: 401 }));
     const routes = createStyleAuthoringRoutes({
       readSettings: settings,
       authoring: createChatgptTextAuthoring({
         fetch,
         getAccessToken: async () => 'private-token',
-        invalidateAccessToken,
+        renewAccessToken,
       }),
     });
     const response = await routes.request(post(input));
     expect(response.status).toBe(401);
-    expect(await response.text()).not.toContain('private-token');
-    expect(invalidateAccessToken).toHaveBeenCalledOnce();
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(await response.text()).not.toMatch(/private-token|renewed-token/);
+    expect(renewAccessToken).toHaveBeenCalledExactlyOnceWith('private-token');
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('rejects failed, incomplete and oversized SSE responses', async () => {

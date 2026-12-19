@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { SubscriptionProviderId } from '../../../../packages/shared/src';
 import { SubscriptionHttpError } from '../providers/subscriptionHttpError';
 import {
@@ -35,7 +37,18 @@ export interface TokenRefreshDependencies {
   now?: () => number;
   env?: Record<string, string | undefined>;
   revokeToken?: typeof revokeSubscriptionToken;
+  /**
+   * The provider answered 401 to this access token before its expiry. Refresh it, unless the
+   * store already holds a newer one.
+   */
+  rejectedAccessToken?: string;
+  sleep?: (ms: number) => Promise<void>;
 }
+
+// Refresh tokens rotate and work once. Instances that share a store take a lease before they
+// spend one; the others wait for the rotated tokens. The lease outlives the 20 second refresh.
+const REFRESH_LEASE_MS = 30_000;
+const REFRESH_LEASE_POLL_MS = 500;
 
 function formBody(fields: Record<string, string>) {
   return new URLSearchParams(fields).toString();
@@ -337,14 +350,17 @@ function refreshLockMap(store: SubscriptionAuthStore) {
 
 export async function getUsableAccessToken(
   providerId: SubscriptionProviderId,
-  {
+  dependencies: TokenRefreshDependencies = {},
+): Promise<string> {
+  const {
     store = getSubscriptionAuthStore(),
     fetch: fetchImpl = fetch,
     now = Date.now,
     env = process.env,
     revokeToken = revokeSubscriptionToken,
-  }: TokenRefreshDependencies = {},
-): Promise<string> {
+    rejectedAccessToken,
+    sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  } = dependencies;
   if (providerId === 'xai') {
     const apiKey = env.XAI_API_KEY?.trim();
     if (apiKey) return apiKey;
@@ -352,7 +368,13 @@ export async function getUsableAccessToken(
 
   const storeRefreshLocks = refreshLockMap(store);
   const pending = storeRefreshLocks.get(providerId);
-  if (pending) return pending;
+  if (pending) {
+    if (!rejectedAccessToken) return pending;
+    // A read that started before the rejection may hand back the rejected token.
+    const shared = await pending.catch(() => null);
+    if (shared && shared !== rejectedAccessToken) return shared;
+    return getUsableAccessToken(providerId, dependencies);
+  }
 
   let settle!: (value: string) => void;
   let fail!: (reason: unknown) => void;
@@ -362,14 +384,60 @@ export async function getUsableAccessToken(
   });
   storeRefreshLocks.set(providerId, gate);
 
+  const skew =
+    providerId === 'codex'
+      ? CODEX_ACCESS_TOKEN_REFRESH_SKEW_MS
+      : providerId === 'xai'
+        ? XAI_ACCESS_TOKEN_REFRESH_SKEW_MS
+        : GOOGLE_ACCESS_TOKEN_REFRESH_SKEW_MS;
+  const usableAccessToken = (record: StoredSubscriptionTokens) =>
+    record.accessToken &&
+    record.accessToken !== rejectedAccessToken &&
+    !isExpired(record, now(), skew)
+      ? record.accessToken
+      : null;
+
+  // Returns the record to refresh while holding the lease, or the token another instance just
+  // refreshed. Only shared stores call it; the in-process lock covers a store used by one process.
+  const leaseOwner = randomUUID();
+  let leaseHeld = false;
+  const takeRefreshLease = async (
+    record: StoredSubscriptionTokens,
+  ): Promise<{ record: StoredSubscriptionTokens } | { token: string }> => {
+    const claim = store.claimRefresh!.bind(store);
+    const deadline = now() + REFRESH_LEASE_MS;
+    for (;;) {
+      leaseHeld = claim(providerId, leaseOwner, REFRESH_LEASE_MS);
+      const latest = store.readProvider(providerId);
+      // The caller's token was not usable, so a usable one now means another instance replaced it.
+      const replaced = usableAccessToken(latest);
+      if (replaced) return { token: replaced };
+      if (leaseHeld) return { record: latest };
+      if (now() >= deadline) {
+        throw new SubscriptionHttpError(
+          'Another Studio instance is still refreshing the sign-in. Try again in a moment.',
+          { code: 'refresh_failed', fallbackAllowed: true },
+        );
+      }
+      await sleep(REFRESH_LEASE_POLL_MS);
+    }
+  };
+
   void (async () => {
-    const writeIfCurrent = (generation: number, record: StoredSubscriptionTokens) => {
+    // A refresh outcome is written only while the store still holds the refresh token it spent;
+    // otherwise a sign-out, a new sign-in or another instance has replaced it.
+    const writeIfCurrent = (
+      generation: number,
+      spentRefreshToken: string | null,
+      record: StoredSubscriptionTokens,
+    ) => {
       if (store.generation(providerId) !== generation) return;
+      if (store.readProvider(providerId).refreshToken !== spentRefreshToken) return;
       store.writeProvider(providerId, record);
     };
     try {
       const generation = store.generation(providerId);
-      const record = store.readProvider(providerId);
+      let record = store.readProvider(providerId);
       if (!record.accessToken && !record.refreshToken) {
         throw new SubscriptionHttpError(
           'Studio Sign in is required before HTTP image generation.',
@@ -379,18 +447,21 @@ export async function getUsableAccessToken(
           },
         );
       }
-      const skew =
-        providerId === 'codex'
-          ? CODEX_ACCESS_TOKEN_REFRESH_SKEW_MS
-          : providerId === 'xai'
-            ? XAI_ACCESS_TOKEN_REFRESH_SKEW_MS
-            : GOOGLE_ACCESS_TOKEN_REFRESH_SKEW_MS;
-      if (record.accessToken && !isExpired(record, now(), skew)) {
-        settle(record.accessToken);
+      const current = usableAccessToken(record);
+      if (current) {
+        settle(current);
         return;
       }
+      if (record.refreshToken && store.claimRefresh) {
+        const lease = await takeRefreshLease(record);
+        if ('token' in lease) {
+          settle(lease.token);
+          return;
+        }
+        record = lease.record;
+      }
       if (!record.refreshToken) {
-        writeIfCurrent(generation, {
+        writeIfCurrent(generation, null, {
           ...record,
           status: 'refresh_failed',
           lastError: 'Missing refresh token. Sign in again.',
@@ -400,6 +471,7 @@ export async function getUsableAccessToken(
           fallbackAllowed: false,
         });
       }
+      let answered = false;
       try {
         const payload =
           providerId === 'codex'
@@ -407,6 +479,7 @@ export async function getUsableAccessToken(
             : providerId === 'xai'
               ? await refreshXaiToken(record.refreshToken, fetchImpl)
               : await refreshGoogleToken(record.refreshToken, fetchImpl, env);
+        answered = true;
         let next: StoredSubscriptionTokens;
         try {
           next = tokensFromOAuthPayload(payload, record, now());
@@ -439,7 +512,7 @@ export async function getUsableAccessToken(
         settle(next.accessToken!);
       } catch (error) {
         if (error instanceof SubscriptionHttpError && error.code === 'invalid_grant') {
-          writeIfCurrent(generation, {
+          writeIfCurrent(generation, record.refreshToken, {
             ...record,
             status: 'refresh_failed',
             accessToken: null,
@@ -452,9 +525,14 @@ export async function getUsableAccessToken(
             error.code === 'timeout' ||
             error.code === 'http_error')
         ) {
-          writeIfCurrent(generation, {
+          // No answer, a timeout, a rate limit or an outage says nothing about the refresh token,
+          // so the session stays signed in and the next request refreshes again.
+          const transient =
+            error.code === 'timeout' ||
+            (error.httpStatus === null ? !answered : isTransientRefreshStatus(error.httpStatus));
+          writeIfCurrent(generation, record.refreshToken, {
             ...record,
-            status: 'refresh_failed',
+            ...(transient ? {} : { status: 'refresh_failed' as const }),
             lastError: error.message,
           });
         }
@@ -463,6 +541,13 @@ export async function getUsableAccessToken(
     } catch (error) {
       fail(error);
     } finally {
+      if (leaseHeld) {
+        try {
+          store.releaseRefresh?.(providerId, leaseOwner);
+        } catch {
+          // The lease expires on its own.
+        }
+      }
       if (storeRefreshLocks.get(providerId) === gate) storeRefreshLocks.delete(providerId);
     }
   })();

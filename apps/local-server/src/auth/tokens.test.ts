@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createTestPostgresDatabase } from '../db/postgres/testPostgresDatabase';
+import { createSealedSubscriptionAuthStore } from '../hosted/sealedCredentialStore';
 import { createSubscriptionAuthStore } from './store';
 import {
   getUsableAccessToken,
@@ -284,7 +286,12 @@ describe('subscription tokens', () => {
           fetch: failure as unknown as typeof fetch,
         }),
       ).rejects.toMatchObject({ fallbackAllowed: true });
-      expect(store.readProvider('codex').status).toBe('refresh_failed');
+      // The refresh token was not rejected, so the session stays signed in.
+      expect(store.readProvider('codex')).toMatchObject({
+        status: 'logged_in',
+        refreshToken: 'refresh-secret',
+        lastError: expect.any(String),
+      });
     }
   });
 
@@ -364,4 +371,57 @@ describe('subscription tokens', () => {
       ]),
     ).resolves.toEqual(['access-one', 'access-two']);
   });
+
+  it('spends a rejected refresh token once when hosted instances share the sealed store', async () => {
+    const database = createTestPostgresDatabase();
+    try {
+      // Each store object stands for one instance: the in-process lock does not span them.
+      const instance = () =>
+        createSealedSubscriptionAuthStore({ database, secret: 'test-credential-key' });
+      instance().writeProvider('codex', {
+        status: 'logged_in',
+        accessToken: 'revoked-access',
+        refreshToken: 'refresh-once',
+        expiresAt: '2999-01-01T00:00:00.000Z',
+        accountLabel: 'user@example.com',
+        chatgptAccountId: null,
+        lastError: null,
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      });
+      const spent: string[] = [];
+      const fetchMock = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const refreshToken = formBody(init?.body).get('refresh_token') ?? '';
+        spent.push(refreshToken);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (refreshToken !== 'refresh-once') {
+          return new Response(JSON.stringify({ error: 'refresh_token_reused' }), { status: 401 });
+        }
+        return new Response(
+          JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+      const renew = () =>
+        getUsableAccessToken('codex', {
+          store: instance(),
+          fetch: fetchMock,
+          rejectedAccessToken: 'revoked-access',
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))),
+        });
+
+      await expect(Promise.all([renew(), renew(), renew()])).resolves.toEqual([
+        'new-access',
+        'new-access',
+        'new-access',
+      ]);
+      expect(spent).toEqual(['refresh-once']);
+      expect(instance().readProvider('codex')).toMatchObject({
+        status: 'logged_in',
+        accessToken: 'new-access',
+        refreshToken: 'new-refresh',
+      });
+    } finally {
+      database.close();
+    }
+  }, 60_000);
 });

@@ -63,6 +63,8 @@ bun --env-file=.env.hosted run hosted:admin token create "Claude Code"
 
 The token is shown once. `hosted:admin token list` and `hosted:admin token revoke <id>` manage tokens.
 
+`import-chatgpt` gives hosted Studio the same ChatGPT session as local Studio. A ChatGPT refresh token works once, so when one side refreshes, the other is signed out. To keep both signed in, skip the import and sign in to ChatGPT in hosted Studio's Settings instead, which gives it its own session. Hosted instances take turns to refresh that session, and a token ChatGPT revokes early is refreshed and the request sent again, so you only sign in again when ChatGPT rejects the refresh token itself.
+
 ## 6. Sign in and connect agents
 
 Open your Vercel URL, enter `STUDIO_OWNER_EMAIL` and the code Neon Auth emails you. Other accounts can sign in to Neon Auth but get no access to Studio.

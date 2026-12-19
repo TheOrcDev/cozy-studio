@@ -220,6 +220,15 @@ const HOSTED_MIGRATIONS: Array<{ version: number; name: string; ddl: string[] }>
     ],
   },
   { version: 2, name: 'sqlite_compat_functions', ddl: SQLITE_COMPAT_FUNCTIONS },
+  {
+    // One instance at a time spends a provider's refresh token.
+    version: 3,
+    name: 'provider_credential_leases',
+    ddl: [
+      `CREATE TABLE provider_credential_leases (
+        provider_id TEXT PRIMARY KEY, owner TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+    ],
+  },
 ];
 
 function now() {

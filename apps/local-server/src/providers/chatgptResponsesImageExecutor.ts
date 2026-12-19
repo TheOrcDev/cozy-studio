@@ -9,7 +9,7 @@ import {
   studioUserAgent,
 } from '../auth/constants';
 import { readChatgptAccountId } from '../auth/jwt';
-import { getUsableAccessToken, invalidateStoredAccessToken } from '../auth/tokens';
+import { getUsableAccessToken } from '../auth/tokens';
 import {
   compileChatgptImageInput,
   compileCodexImagegenInput,
@@ -41,7 +41,8 @@ export interface ChatgptResponsesImageExecutorDependencies {
   readFile?: ReadLocalFile;
   now?: () => number;
   getAccessToken?: () => Promise<string>;
-  invalidateAccessToken?: (message: string) => void;
+  /** Returns a working token after ChatGPT rejected this one, or throws when Sign in is needed. */
+  renewAccessToken?: (rejectedToken: string) => Promise<string>;
   requestTimeoutMs?: number;
 }
 
@@ -310,7 +311,12 @@ export function createChatgptResponsesImageExecutor({
   readFile = (filePath) => readFileSync(filePath),
   now = Date.now,
   getAccessToken = () => getUsableAccessToken('codex', { env, fetch: fetchImpl as typeof fetch }),
-  invalidateAccessToken = (message) => invalidateStoredAccessToken('codex', message),
+  renewAccessToken = (rejectedToken) =>
+    getUsableAccessToken('codex', {
+      env,
+      fetch: fetchImpl as typeof fetch,
+      rejectedAccessToken: rejectedToken,
+    }),
   // Four concurrent image streams can legitimately take longer than two minutes.
   // Keep the response observable before classifying an accepted submission as uncertain.
   requestTimeoutMs = 300_000,
@@ -363,10 +369,11 @@ export function createChatgptResponsesImageExecutor({
         const inputImages = compiled.payload.imageInputs.map((item) =>
           toInputImagePart(item, readFile),
         );
-        const token = Result.getOrThrowWith(
+        let token = Result.getOrThrowWith(
           yield* Effect.result(providerPromise(() => getAccessToken())),
           (error) => error,
         );
+        const secrets = [token];
         const payload = {
           model: job.execution.model,
           store: false,
@@ -391,15 +398,18 @@ export function createChatgptResponsesImageExecutor({
           ],
           stream: true,
         };
-        const headers: Record<string, string> = {
-          Accept: 'text/event-stream',
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'User-Agent': studioUserAgent(),
-          originator: studioCodexOriginator(env),
+        const headersFor = (bearer: string) => {
+          const headers: Record<string, string> = {
+            Accept: 'text/event-stream',
+            Authorization: `Bearer ${bearer}`,
+            'Content-Type': 'application/json',
+            'User-Agent': studioUserAgent(),
+            originator: studioCodexOriginator(env),
+          };
+          const accountId = readChatgptAccountId(bearer);
+          if (accountId) headers['ChatGPT-Account-ID'] = accountId;
+          return headers;
         };
-        const accountId = readChatgptAccountId(token);
-        if (accountId) headers['ChatGPT-Account-ID'] = accountId;
 
         return yield* Effect.scoped(
           providerOperation(
@@ -407,23 +417,41 @@ export function createChatgptResponsesImageExecutor({
               let response: Awaited<ReturnType<ExternalProviderFetch>>;
               job.signal?.throwIfAborted();
               job.checkpointRemoteExecution!({ providerId, phase: 'submitting', startedAt });
-              try {
-                response = Result.getOrThrowWith(
-                  yield* Effect.result(
-                    providerFetch(fetchImpl, `${CODEX_RESPONSES_BASE_URL}/responses`, {
-                      method: 'POST',
-                      headers,
-                      body: JSON.stringify(payload),
-                      redirect: 'error',
-                      signal: job.signal,
-                    }),
-                  ),
-                  (error) => error,
-                );
-              } catch (error) {
-                throw new ProviderExecutionUncertainError(
-                  `ChatGPT HTTP submission could not be confirmed. Review this job before sending another request. ${responseSnippet(error instanceof Error ? error.message : '', [token])}`,
-                );
+              // ChatGPT can revoke an access token days before it expires. A 401 generated
+              // nothing, so renew the session once and send the same request again.
+              for (let renewed = false; ; renewed = true) {
+                try {
+                  response = Result.getOrThrowWith(
+                    yield* Effect.result(
+                      providerFetch(fetchImpl, `${CODEX_RESPONSES_BASE_URL}/responses`, {
+                        method: 'POST',
+                        headers: headersFor(token),
+                        body: JSON.stringify(payload),
+                        redirect: 'error',
+                        signal: job.signal,
+                      }),
+                    ),
+                    (error) => error,
+                  );
+                } catch (error) {
+                  throw new ProviderExecutionUncertainError(
+                    `ChatGPT HTTP submission could not be confirmed. Review this job before sending another request. ${responseSnippet(error instanceof Error ? error.message : '', secrets)}`,
+                  );
+                }
+                if (response.status !== 401 || renewed) break;
+                let next: string | null = null;
+                try {
+                  next = Result.getOrThrowWith(
+                    yield* Effect.result(providerPromise(() => renewAccessToken(token))),
+                    (error) => error,
+                  );
+                } catch {
+                  // Renewal already recorded whether Sign in is needed; report the rejection.
+                }
+                if (!next || next === token) break;
+                void response.body?.cancel().catch(() => undefined);
+                token = next;
+                secrets.push(token);
               }
 
               const headersReceivedAtMs = now();
@@ -460,7 +488,7 @@ export function createChatgptResponsesImageExecutor({
                 const failure = classifyCodexHttpFailure(
                   response.status,
                   raw,
-                  [token],
+                  secrets,
                   retryAfterSeconds,
                   observation,
                 );
@@ -470,7 +498,6 @@ export function createChatgptResponsesImageExecutor({
                     { cause: failure },
                   );
                 }
-                if (response.status === 401) invalidateAccessToken(failure.message);
                 job.checkpointRemoteExecution!({ providerId, phase: 'failed', startedAt });
                 throw failure;
               }
@@ -507,13 +534,13 @@ export function createChatgptResponsesImageExecutor({
               }
               if (failedEvent) {
                 job.checkpointRemoteExecution!({ providerId, phase: 'failed', startedAt });
+                // A token rejected mid-stream is renewed by the next request's 401.
                 const failure = classifySseFailure(
                   failedEvent,
-                  [token],
+                  secrets,
                   retryAfterSeconds,
                   observation,
                 );
-                if (failure.code === 'invalid_grant') invalidateAccessToken(failure.message);
                 throw failure;
               }
               if (!finalB64) {

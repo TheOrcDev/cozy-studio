@@ -26,6 +26,8 @@ export default defineConfig({
         STUDIO_SECRET_KEY: required('STUDIO_SECRET_KEY'),
         STUDIO_SWEEP_SECRET: required('STUDIO_SWEEP_SECRET'),
         STUDIO_LIBRARY_BUCKET: 'studio-library',
+        // More UI origins besides STUDIO_PUBLIC_ORIGIN, such as another Vercel domain (comma-separated).
+        ...optional('STUDIO_ALLOWED_ORIGINS'),
         // Where Settings installs style packs from (docs/HOSTING.md). Empty means the public packs.
         ...optional(
           'STUDIO_EXTENSION_REMOTE_SOURCES',
