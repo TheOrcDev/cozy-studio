@@ -1,5 +1,7 @@
-import { Database } from 'bun:sqlite';
+import { createRequire } from 'node:module';
 import { moveLegacyInputs } from './inputStore';
+
+const { Database } = createRequire(import.meta.url)('bun:sqlite') as typeof import('bun:sqlite');
 
 declare const self: Worker;
 

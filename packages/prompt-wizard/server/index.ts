@@ -1,12 +1,13 @@
 // The one server door between Cozy and Prompt Wizard. Cozy imports this file lazily, only
 // while the Prompt Wizard workflow module is on, so a turned-off module loads none of this code.
-import { Database } from 'bun:sqlite';
+import type { Database } from 'bun:sqlite';
 import { existsSync, rmSync } from 'node:fs';
 import { Hono } from 'hono';
 import type { PromptWizardEvent } from '../../shared/src/types';
 import type { CozyCatalogAccess } from './local/cozyCatalog';
 import { LibraryError, libraryHttpStatus } from './local/errors';
 import { createLibraryHolder, type LibraryHolder } from './local/libraryHolder';
+import { openSqliteDatabase } from './local/sqlite';
 import { resolveLibraryFile } from './local/paths';
 import { runWizardTool, WIZARD_TOOL_NAMES, type WizardToolName } from './local/wizardTools';
 import { PROMPT_WIZARD_API_ROOT } from '../domain/analysis/limits';
@@ -179,7 +180,7 @@ function backupLibraryFile(file: string): string {
   let target = `${file}.bak-${stamp}`;
   for (let index = 2; existsSync(target); index += 1) target = `${file}.bak-${stamp}-${index}`;
   try {
-    const source = new Database(file, { readonly: true });
+    const source = openSqliteDatabase(file, { readonly: true });
     let expected: number[];
     try {
       expected = countRows(source);
@@ -187,7 +188,7 @@ function backupLibraryFile(file: string): string {
     } finally {
       source.close(true);
     }
-    const copy = new Database(target, { readonly: true });
+    const copy = openSqliteDatabase(target, { readonly: true });
     try {
       const check = copy.prepare('PRAGMA integrity_check').get() as Record<string, unknown> | null;
       if (!check || Object.values(check)[0] !== 'ok') throw new Error('integrity_check');
