@@ -4,7 +4,7 @@ Use the existing Bun toolchain. Keep each change small enough to review and veri
 
 ## Start the app
 
-Follow the [checkout setup](README.md#quick-start) for the Bun and Node.js versions and the first-run commands. Real image jobs need a provider sign-in. The local unit checks do not. ChatGPT HTTP is the recommended connection. Codex CLI is optional and only needed for the Codex provider.
+Follow the [checkout setup](README.md#quick-start) for the Bun and Node.js versions and the first-run commands. Real image jobs need a provider sign-in. The local unit checks do not. Google Nano Banana is the default generation provider; ChatGPT HTTP remains available. Codex CLI is optional and only needed for the Codex provider.
 
 ```bash
 bun run dev

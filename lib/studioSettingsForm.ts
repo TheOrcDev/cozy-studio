@@ -68,7 +68,7 @@ export function encodeSubfolderTokens(value: StudioOutputSubfolderToken[]) {
 export function createInitialStudioSettingsFormState(): StudioSettingsFormState {
   return {
     language: 'en',
-    defaultProviderId: 'chatgpt',
+    defaultProviderId: createDefaultEditableStudioSettings().defaultProviderId,
     preferredWorkflow: 'default',
     outputDirectory: '',
     defaultOutputMode: 'studio_library',

@@ -33,9 +33,14 @@ const matrix: Array<{ name: string; patch: Partial<OnboardingFacts>; cta: Onboar
       cta: 'ready',
     },
     {
-      name: 'missing ChatGPT login',
-      patch: { chatgptLoggedIn: false },
+      name: 'missing ChatGPT login on the ChatGPT path',
+      patch: { chatgptLoggedIn: false, selectedProviderId: 'chatgpt' },
       cta: 'connect_chatgpt',
+    },
+    {
+      name: 'missing ChatGPT login with the default Google provider',
+      patch: { chatgptLoggedIn: false },
+      cta: 'ready',
     },
     { name: 'missing Studio Library', patch: { studioLibraryReady: false }, cta: 'in_app_setup' },
     {
@@ -172,7 +177,11 @@ describe('buildOnboardingProbe', () => {
   });
 
   it('points a missing ChatGPT login at ChatGPT sign-in', () => {
-    const probe = buildOnboardingProbe({ ...readyFacts, chatgptLoggedIn: false });
+    const probe = buildOnboardingProbe({
+      ...readyFacts,
+      chatgptLoggedIn: false,
+      selectedProviderId: 'chatgpt',
+    });
     expect(probe.primaryCta).toBe('connect_chatgpt');
     expect(probe.checks.find((check) => check.id === 'chatgpt_login')?.detail).toBe(
       'Sign in with ChatGPT. Codex CLI is only for the Codex connection.',

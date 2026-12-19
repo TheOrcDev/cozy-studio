@@ -17,6 +17,7 @@ import { ALREADY_IN_LIBRARY, CATALOG_SORT_OPTIONS, JOB_LIST_STATUS_FILTERS } fro
 import { isPreferredWorkflow } from './workflowCatalog';
 import { WORKFLOW_MODULES } from './workflowModules';
 import { WORKSPACE_ACCENTS } from './workspaceContracts';
+import { DEFAULT_GENERATION_PROVIDER_ID } from './generationContracts';
 import type { StudioMcpAccess } from './studioSettings';
 
 /** The least Agent access (MCP) a tool needs. `write` is labeled Full control. */
@@ -178,7 +179,7 @@ const generationInput = z.strictObject({
     .string()
     .min(1)
     .max(160)
-    .default('chatgpt')
+    .default(DEFAULT_GENERATION_PROVIDER_ID)
     .describe(
       'A built-in id, custom.<slug>, or an approved extension provider id from studio_providers. Only the user can approve a provider or set its credentials.',
     ),
@@ -769,7 +770,7 @@ export const studioMcpTools = {
   studio_generate: {
     access: 'write',
     description:
-      "Queue image generation or editing (1-16 jobs) and file every output in the Library as it is saved. Filing is required: workspaceId (an existing workspace) or workspaceName (finds a workspace by name or creates it), tags (2-5 lowercase hashtags for subject, project and variant; [] only if the user asked for no tags) and collection (the project or set name, created if missing; null only if the user asked for no collection). Reuse names from studio_workspaces with workspaceId. Uses the user's provider account and needs Full control access: unless the user asked for these images, preview with studio_plan_generation and ask first. providerId defaults to chatgpt, not the Settings default. styles applies installed presets the way the Studio UI does (find them with studio_find_styles); model picks a model for this call only. After a timeout, retry with the same batch- requestId and identical input; never invent a new ID to retry. Poll studio_batch.",
+      "Queue image generation or editing (1-16 jobs) and file every output in the Library as it is saved. Filing is required: workspaceId (an existing workspace) or workspaceName (finds a workspace by name or creates it), tags (2-5 lowercase hashtags for subject, project and variant; [] only if the user asked for no tags) and collection (the project or set name, created if missing; null only if the user asked for no collection). Reuse names from studio_workspaces with workspaceId. Uses the user's provider account and needs Full control access: unless the user asked for these images, preview with studio_plan_generation and ask first. providerId defaults to google (Nano Banana), not the Settings default. styles applies installed presets the way the Studio UI does (find them with studio_find_styles); model picks a model for this call only. After a timeout, retry with the same batch- requestId and identical input; never invent a new ID to retry. Poll studio_batch.",
     schema: generationInput.extend({
       expectedProviderApprovalId: z
         .string()

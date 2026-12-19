@@ -101,8 +101,8 @@ describe('localGenerationRun', () => {
     ).toBe('fal');
   });
 
-  it('falls back to ChatGPT when settings are unavailable', () => {
-    expect(resolveLocalGenerationProviderId({ settings: null })).toBe('chatgpt');
+  it('falls back to Google Nano Banana when settings are unavailable', () => {
+    expect(resolveLocalGenerationProviderId({ settings: null })).toBe('google');
   });
 
   it('does not send Codex toolbar execution fields to another provider', () => {

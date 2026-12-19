@@ -6,6 +6,7 @@ import {
   createProviderInputMetrics,
   createGenerationTaskSpec,
   createProviderSessionContract,
+  DEFAULT_GENERATION_PROVIDER_ID,
   isGenerationTaskKind,
   resolveOutputFidelity,
   validateGenerationTaskSpec,
@@ -13,6 +14,10 @@ import {
 import { getGenerationRequirement } from './generationRequirements';
 
 describe('generationContracts', () => {
+  it('defaults image generation to Google Nano Banana', () => {
+    expect(DEFAULT_GENERATION_PROVIDER_ID).toBe('google');
+  });
+
   it('creates a provider-independent Generation Task Spec with durable output defaults', () => {
     const spec = createGenerationTaskSpec({
       id: 'spec-1',

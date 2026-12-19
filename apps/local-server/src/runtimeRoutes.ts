@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import {
   buildOnboardingProbe,
+  DEFAULT_GENERATION_PROVIDER_ID,
   onboardingFactsFromHealth,
   type AppServerEnsureReason,
   type CodexRuntimeDoctorReport,
@@ -169,7 +170,8 @@ export function createRuntimeRoutes({
       fullCodexRuntime.canRunJobs &&
       appServerRunning &&
       localCodexSession?.canRunLocalJobs === true;
-    const selectedProviderId = readEditableSettings?.().defaultProviderId ?? 'chatgpt';
+    const selectedProviderId =
+      readEditableSettings?.().defaultProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
     const onboardingReady =
       libraryReady &&
       (selectedProviderId === 'codex'
@@ -277,7 +279,8 @@ export function createRuntimeRoutes({
   const buildOnboardingResponse = (health: ReturnType<typeof buildHealthResponse>) => {
     const session = readiness?.readSnapshot()?.localCodexSession ?? null;
     const subscription = readSubscriptionFacts();
-    const selectedProviderId = readEditableSettings?.().defaultProviderId ?? 'chatgpt';
+    const selectedProviderId =
+      readEditableSettings?.().defaultProviderId ?? DEFAULT_GENERATION_PROVIDER_ID;
     return buildOnboardingProbe(
       onboardingFactsFromHealth({
         bunVersion: health.runtime.bunVersion,

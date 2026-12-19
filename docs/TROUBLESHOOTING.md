@@ -132,7 +132,7 @@ If the selected route is unavailable, Studio blocks the job and shows the setup 
 
 ### Codex usage is exhausted
 
-Luna Reserve belongs to the signed-in Codex app-server session. When the regular Codex usage is exhausted, select `GPT-Reserve` and a reasoning mode such as `MAX`. For ordinary image jobs, use the ChatGPT provider instead. The [user guide](USER_GUIDE.md#chatgpt-recommended) explains how the two routes use your plan.
+Luna Reserve belongs to the signed-in Codex app-server session. When the regular Codex usage is exhausted, select `GPT-Reserve` and a reasoning mode such as `MAX`. For ordinary image jobs, use the ChatGPT provider instead. The [user guide](USER_GUIDE.md#chatgpt) explains how the two routes use your plan.
 
 ## Grok Imagine is missing or blocked
 

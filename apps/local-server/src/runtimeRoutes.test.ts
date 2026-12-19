@@ -209,15 +209,15 @@ describe('runtimeRoutes', () => {
       codexRuntime: { canRunJobs: boolean; candidates: unknown[]; selectedExecutable: string };
     };
     expect(healthPayload.ok).toBe(true);
-    expect(healthPayload.checks.onboardingReady).toBe(false);
+    expect(healthPayload.checks.onboardingReady).toBe(true);
     expect(healthPayload.appServer.running).toBe(true);
     expect(healthPayload.codexRuntime.canRunJobs).toBe(true);
     expect(healthPayload.codexRuntime.candidates).toEqual([]);
     expect(healthPayload.codexRuntime.selectedExecutable).toBe('codex');
-    // The tray contract summarizes an unfinished setup instead of the job counts.
-    expect(healthPayload.status).toBe('warn');
-    expect(healthPayload.text).toBe('Setup incomplete');
-    expect(healthPayload.lines).toEqual(['Open Studio to finish setup']);
+    // Google Nano Banana is the default provider, so ChatGPT sign-in is not required for setup.
+    expect(healthPayload.status).toBe('ok');
+    expect(healthPayload.text).toBe('Ready');
+    expect(healthPayload.lines).toEqual([]);
 
     const readyRoutes = createRoutes({
       readSubscriptionFacts: () => ({ codexSignedIn: true, grokSignedIn: false }),
@@ -381,6 +381,7 @@ describe('runtimeRoutes', () => {
 
   it('keeps onboarding blocked when the local Codex session cannot run jobs', async () => {
     const routes = createRuntimeRoutes({
+      readEditableSettings: () => ({ defaultProviderId: 'codex' }),
       readSubscriptionFacts: () => ({ codexSignedIn: false, grokSignedIn: false }),
       readSettings: () => ({
         libraryDir: 'D:/library',
@@ -603,7 +604,7 @@ describe('runtimeRoutes', () => {
     expect(probe.facts.studioLibraryReady).toBe(false);
     expect(probe.facts.bootstrapConfigReady).toBe(false);
     expect(probe.facts.chatgptLoggedIn).toBe(false);
-    expect(probe.facts.selectedProviderId).toBe('chatgpt');
+    expect(probe.facts.selectedProviderId).toBe('google');
 
     const snapshot = (await snapshotResponse.json()) as { onboarding: OnboardingProbe };
     expect(snapshot.onboarding.primaryCta).toBe(probe.primaryCta);
@@ -786,14 +787,14 @@ describe('runtimeRoutes', () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
         ok: true,
-        probe: { primaryCta: 'connect_chatgpt' },
+        probe: { primaryCta: 'ready' },
       });
 
       const stageIndex = seen.findIndex((event) => event.type === 'onboarding.stage');
       const probeIndex = seen.findIndex((event) => event.type === 'onboarding.probe');
       expect(stageIndex).toBeGreaterThanOrEqual(0);
       expect(probeIndex).toBeGreaterThan(stageIndex);
-      expect(seen[probeIndex]?.payload).toMatchObject({ primaryCta: 'connect_chatgpt' });
+      expect(seen[probeIndex]?.payload).toMatchObject({ primaryCta: 'ready' });
       expect(seen.some((event) => event.type === 'log.created')).toBe(true);
     } finally {
       unsubscribe();

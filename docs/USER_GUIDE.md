@@ -227,9 +227,9 @@ To use extensions built on this machine, add their build folder (for example `co
 
 ## Providers
 
-Use the provider control in the Create footer to choose the provider for the next image job. It shows readiness, and Studio Settings saves the choice. A connected session confirms authentication, not available quota.
+Use the provider control in the Create footer to choose the provider for the next image job. New Studios default to Google Nano Banana. ChatGPT stays selectable. The control shows readiness, and Studio Settings saves the choice. A connected session confirms authentication, not available quota.
 
-### ChatGPT (recommended)
+### ChatGPT
 
 Sign in from Settings → Providers. In **Model and execution settings**, choose an image model for ChatGPT. The default stays GPT Image 2.5 Flare. The composer can override it for a draft; choose **Account default** to use Settings again. Regenerate keeps the result's requested image model.
 
@@ -248,7 +248,7 @@ Codex uses local `codex app-server` and your `codex login`. Choose it only when 
 
 Grok Build keeps its CLI login under `GROK_HOME`. Grok Build 2.x and Agents Window can connect to Studio through [MCP](agents/mcp.md#grok-build). Default supports Grok, including its optional styles. Other workflows offer Grok only when they declare Grok support, so use Default when you want Grok. With references, Grok edits the image; without them, it generates a new one. Each Grok job makes one image, so a batch makes one job per image.
 
-### Google Nano Banana (Untested)
+### Google Nano Banana (default)
 
 1. Open **Settings → Providers**, find **Google**, and paste a restricted Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). Studio verifies the key live before saving it in its private local credential file. (`GOOGLE_API_KEY` or `GEMINI_API_KEY` in backend environment variables also works and takes precedence.)
 2. Optional: if you prefer Google Cloud OAuth instead of an API key, expand **Google Cloud OAuth (Advanced)** inside the Google card, enter your Desktop OAuth Client ID and Google Cloud Project ID (with the Generative Language API enabled and your account added to test users while in testing), then connect Google there. (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_CLOUD_PROJECT_ID`, and optional `GOOGLE_OAUTH_CLIENT_SECRET` env vars are also supported.)
@@ -256,7 +256,7 @@ Grok Build keeps its CLI login under `GROK_HOME`. Grok Build 2.x and Agents Wind
 
 Nano Banana 3 (`gemini-nano-banana-3`) uses the Gemini Interactions API; older models use `:generateContent`. An API key takes priority over OAuth. Both direct API routes use the Cloud project billing and quota, separate from Antigravity and Flow.
 
-The existing default remains `gemini-nano-banana-2.1` (1K, 2K or 4K). Select **Nano Banana 3** for 1K, 2K, 4K or 8K, native transparent PNGs, up to 14 image references, and adjustable thinking. Its direct upscale and layered SVG operations are available in Create; use a prompt for layer decomposition, object isolation, segmentation, depth or surface-normal maps. Studio files all returned assets in order. Precision Inpaint submits a matching PNG mask, and MCP can supply a catalog PNG as a separate mask. Saved results keep the model and options. Studio also supports `gemini-3.1-flash-lite-image` (1K), `gemini-3.1-flash-image` (512px, 1K, 2K or 4K) and `gemini-3-pro-image` (1K, 2K or 4K). You can switch models and output sizes directly in **Create** or in **Settings → Providers**. Saved jobs keep their selected model. See [Google's image model guide](https://ai.google.dev/gemini-api/docs/image-generation).
+Studio's default generation provider is Google. The default Google image model remains `gemini-nano-banana-2.1` (1K, 2K or 4K). Select **Nano Banana 3** (`gemini-nano-banana-3`) for 1K, 2K, 4K or 8K, native transparent PNGs, up to 14 image references, and adjustable thinking. Its direct upscale and layered SVG operations are available in Create; use a prompt for layer decomposition, object isolation, segmentation, depth or surface-normal maps. Studio files all returned assets in order. Precision Inpaint submits a matching PNG mask, and MCP can supply a catalog PNG as a separate mask. Saved results keep the model and options. Studio also supports `gemini-3.1-flash-lite-image` (1K), `gemini-3.1-flash-image` (512px, 1K, 2K or 4K) and `gemini-3-pro-image` (1K, 2K or 4K). You can switch models and output sizes directly in **Create** or in **Settings → Providers**. Saved jobs keep their selected model. See [Google's image model guide](https://ai.google.dev/gemini-api/docs/image-generation).
 
 **Billing:** Gemini API requires its own billed project. Flow credits do not pay for API requests. Eligible Google AI Pro and Ultra users can claim separate monthly developer Cloud credits under [My Benefits](https://me.developers.google.com/benefits) and apply them to the billed project; check [billing eligibility and prepaid balance requirements](https://developers.google.com/profile/help/faq) and [current image prices](https://aistudio.google.com/docs/pricing#gemini-nano-banana-3). A key or successful model listing does not prove that generation is funded. Studio does not spend credits for a preview plan.
 
