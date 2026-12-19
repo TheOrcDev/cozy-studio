@@ -31,6 +31,7 @@ import {
 } from '../../../../packages/shared/src/workspaceContracts';
 import { canResumeStudioJob } from '../../../../packages/shared/src/jobRecovery';
 import { getDb } from './connection';
+import { jsonTextField } from './sqlDialect';
 import { addJobEvent } from './events';
 import { getOutputGeneration } from './outputGenerations';
 import { ensureDefaultWorkspaceRow } from './workspaces';
@@ -370,7 +371,7 @@ export function requeueJob(
       .query(
         `UPDATE jobs SET status = 'queued', error = NULL, updated_at = ?, completed_at = NULL,
        attempt = attempt + ?, attempt_queued_at = CASE WHEN ? = 1 THEN ? ELSE attempt_queued_at END,
-       remote_execution_json = CASE WHEN json_extract(remote_execution_json, '$.phase') IN ('failed', 'cancelled')
+       remote_execution_json = CASE WHEN ${jsonTextField(getDb(db), 'remote_execution_json', 'phase')} IN ('failed', 'cancelled')
          THEN NULL ELSE remote_execution_json END
        WHERE id = ? AND status IN ('failed', 'cancelled', 'needs_review')`,
       )

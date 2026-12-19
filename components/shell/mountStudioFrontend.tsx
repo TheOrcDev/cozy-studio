@@ -49,6 +49,12 @@ async function readWaitingLibraryLocation() {
 }
 
 export async function mountStudioFrontend(root: HTMLElement, Surface: ComponentType) {
+  // Hosted Cozy Studio (ADR 0023) asks the owner to sign in before anything reaches the API.
+  if (import.meta.env.VITE_STUDIO_HOSTED === '1') {
+    const { ensureHostedSession } = await import('../hosted/HostedSignIn');
+    await ensureHostedSession(root);
+  }
+
   // Asked together with the settings, so the first paint waits no longer for it and the rail and
   // status bar mount with their settled extensions, provider state and pills on the first frame.
   const location = readWaitingLibraryLocation();

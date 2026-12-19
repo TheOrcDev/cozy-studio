@@ -27,6 +27,7 @@ import { localWildcardIndex } from './catalogWildcards';
 import { extractImageMetadata } from './metadataEmbedder';
 import { findContentDuplicate, prepareContentHashes, sha256Hex } from './contentIdentity';
 import { getDb } from './db/connection';
+import { equalsIgnoringCase } from './db/sqlDialect';
 import { createWorkspaceInDb, getWorkspaceFromDb, updateWorkspaceInDb } from './db/workspaces';
 import { ensureDefaultLibrary, getLibrary } from './libraries';
 import { resolveLibraryPathFromRoot } from './library';
@@ -320,7 +321,9 @@ export async function importLibraryArchive(
       let importedName = name;
       let collision = 0;
       while (
-        database.query('SELECT 1 FROM workspaces WHERE name = ? COLLATE NOCASE').get(importedName)
+        database
+          .query(`SELECT 1 FROM workspaces WHERE ${equalsIgnoringCase(database, 'name', '?')}`)
+          .get(importedName)
       ) {
         collision += 1;
         const suffix = collision === 1 ? ' (imported)' : ` (imported ${collision})`;

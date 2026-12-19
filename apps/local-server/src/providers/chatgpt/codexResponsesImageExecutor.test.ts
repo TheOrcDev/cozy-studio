@@ -499,11 +499,14 @@ describe('ChatGPT responses image executor and captured Codex HTTP jobs', () => 
     },
   );
 
-  it('invalidates rejected credentials and redacts the access token from the error', async () => {
-    const invalidations: string[] = [];
+  it('renews a rejected access token once and redacts it from the error', async () => {
+    const renewals: string[] = [];
     const executor = createChatgptResponsesImageExecutor({
       getAccessToken: async () => 'codex-secret',
-      invalidateAccessToken: (message) => invalidations.push(message),
+      renewAccessToken: async (rejected) => {
+        renewals.push(rejected);
+        throw new Error('Sign in is needed');
+      },
       fetch: async () =>
         new Response(JSON.stringify({ error: { message: 'rejected codex-secret' } }), {
           status: 401,
@@ -529,7 +532,7 @@ describe('ChatGPT responses image executor and captured Codex HTTP jobs', () => 
       code: 'invalid_grant',
       message: expect.stringContaining('rejected [redacted]'),
     });
-    expect(invalidations).toEqual([expect.stringContaining('rejected [redacted]')]);
+    expect(renewals).toEqual(['codex-secret']);
   });
 
   it('rejects source images beyond the HTTP limit before reading credentials', async () => {

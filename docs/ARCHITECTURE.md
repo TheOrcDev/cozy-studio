@@ -1,6 +1,6 @@
 # Architecture
 
-Cozy Studio is a local-first image studio. The React/Vite UI is the main product surface. A local Bun/Hono backend keeps state in SQLite, serves managed assets and sends live events over SSE. Provider adapters own execution. Only the optional Codex route uses `codex app-server`.
+Cozy Studio is a local-first image studio. The React/Vite UI is the main product surface. A local Bun/Hono backend keeps state in SQLite, serves managed assets and sends live events over SSE. Provider adapters own execution. Only the optional Codex route uses `codex app-server`. An optional Hosted Studio (ADR 0023) runs the same backend as a Neon Function with the UI on Vercel and Postgres instead of SQLite; see [HOSTING.md](HOSTING.md).
 
 This page owns the product boundaries and contracts. [Design](DESIGN.md) owns visual and interaction rules. [CONTEXT.md](../CONTEXT.md) defines the terms. `package.json` owns the versions.
 

@@ -11,7 +11,7 @@ import {
   studioUserAgent,
 } from '../../auth/constants';
 import { readChatgptAccountId } from '../../auth/jwt';
-import { getUsableAccessToken, invalidateStoredAccessToken } from '../../auth/tokens';
+import { getUsableAccessToken } from '../../auth/tokens';
 import { consumeSseJson } from '../subscriptionSse';
 import { providerFetch, providerOperation, providerTimeout } from '../providerEffect';
 import {
@@ -25,7 +25,8 @@ import { SubscriptionHttpError } from '../subscriptionHttpError';
 interface ChatgptTextAuthoringDependencies {
   fetch?: ExternalProviderFetch;
   getAccessToken?: () => Promise<string>;
-  invalidateAccessToken?: (message: string) => void;
+  /** Returns a working token after ChatGPT rejected this one, or throws when Sign in is needed. */
+  renewAccessToken?: (rejectedToken: string) => Promise<string>;
   now?: () => number;
   requestTimeoutMs?: number;
 }
@@ -43,7 +44,8 @@ function failure(message: string, code: SubscriptionHttpError['code'], httpStatu
 export function createChatgptTextAuthoring({
   fetch: fetchImpl = fetch,
   getAccessToken = () => getUsableAccessToken('codex'),
-  invalidateAccessToken = (message) => invalidateStoredAccessToken('codex', message),
+  renewAccessToken = (rejectedToken) =>
+    getUsableAccessToken('codex', { rejectedAccessToken: rejectedToken }),
   now = Date.now,
   requestTimeoutMs = 120_000,
 }: ChatgptTextAuthoringDependencies = {}) {
@@ -55,6 +57,23 @@ export function createChatgptTextAuthoring({
   } | null = null;
 
   async function execute(
+    input: ChatgptTextTurn,
+    model: string,
+    signal: AbortSignal,
+    token: string,
+    timeout: number,
+  ): Promise<StyleAuthoringResult> {
+    try {
+      return await executeOnce(input, model, signal, token, timeout);
+    } catch (error) {
+      if (!(error instanceof SubscriptionHttpError) || error.code !== 'invalid_grant') throw error;
+      const renewed = await renewAccessToken(token).catch(() => null);
+      if (!renewed || renewed === token) throw error;
+      return executeOnce(input, model, signal, renewed, timeout);
+    }
+  }
+
+  async function executeOnce(
     input: ChatgptTextTurn,
     model: string,
     signal: AbortSignal,
@@ -116,9 +135,11 @@ export function createChatgptTextAuthoring({
             token,
           ]);
           if (response.status === 401) {
-            const message = 'ChatGPT session was rejected. Sign in again in Studio Settings.';
-            invalidateAccessToken(message);
-            throw failure(message, 'invalid_grant', 401);
+            throw failure(
+              'ChatGPT session was rejected. Sign in again in Studio Settings.',
+              'invalid_grant',
+              401,
+            );
           }
           throw failure(
             `ChatGPT text request failed (${response.status}): ${detail}`,
@@ -158,10 +179,6 @@ export function createChatgptTextAuthoring({
                     ? 'rate_limit'
                     : 'http_error';
               const message = `ChatGPT text request failed: ${responseSnippet(typeof error.message === 'string' ? error.message : String(event.type), [token])}`;
-              if (code === 'invalid_grant')
-                invalidateAccessToken(
-                  'ChatGPT session was rejected. Sign in again in Studio Settings.',
-                );
               throw failure(message, code);
             }
             if (event.type === 'response.output_text.delta' && typeof event.delta === 'string')

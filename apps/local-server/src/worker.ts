@@ -81,6 +81,10 @@ export interface WorkerController {
   getWorkerStatus(): WorkerStatus;
   resetWorkerState(): Promise<void>;
   shutdown(): Promise<void>;
+  /** Resolves once no job is queued or running in this process (hosted mode keeps the instance alive until then). */
+  whenIdle?(): Promise<void>;
+  /** Jobs this process has queued or is running. */
+  trackedJobIds?(): string[];
 }
 
 export interface CreateWorkerControllerDependencies {
@@ -227,6 +231,11 @@ export function createWorkerController({
   const providerLimit = (provider: string) =>
     limits.providers[provider] ?? getProviderAdapter(provider)?.maxConcurrentJobs ?? 1;
   const entries = new Map<string, WorkerJobEntry>();
+  const idleWaiters: Array<() => void> = [];
+  const notifyIfIdle = () => {
+    if (entries.size > 0) return;
+    for (const resolve of idleWaiters.splice(0)) resolve();
+  };
   const jobQueue: string[] = [];
   // A rejected session pauses its provider: its jobs stay queued instead of failing one by one.
   const pausedProviders = new Map<string, ProviderPause>();
@@ -920,6 +929,7 @@ export function createWorkerController({
             } else {
               entries.delete(job.id);
             }
+            notifyIfIdle();
             if (phase === 'running') queueMicrotask(processQueue);
           }),
         ),
@@ -946,6 +956,7 @@ export function createWorkerController({
         const queuedIndex = jobQueue.indexOf(jobId);
         if (queuedIndex >= 0) jobQueue.splice(queuedIndex, 1);
         entries.delete(jobId);
+        notifyIfIdle();
         return cancelOrReviewJob(
           entry.job,
           'Queued job cancelled before execution.',
@@ -982,6 +993,13 @@ export function createWorkerController({
       }
 
       return untracked;
+    },
+    whenIdle() {
+      if (entries.size === 0) return Promise.resolve();
+      return new Promise<void>((resolve) => idleWaiters.push(resolve));
+    },
+    trackedJobIds() {
+      return [...entries.keys()];
     },
     getWorkerStatus() {
       const activeByProvider = countActiveByProvider();
@@ -1067,6 +1085,7 @@ export function createWorkerController({
           entries.clear();
           jobQueue.length = 0;
           lastStartedProvider = null;
+          notifyIfIdle();
         } finally {
           if (phase === 'resetting') phase = 'running';
           resetPromise = null;
@@ -1114,6 +1133,7 @@ export function createWorkerController({
           } finally {
             entries.clear();
             jobQueue.length = 0;
+            notifyIfIdle();
             phase = 'disposed';
             await runtime.dispose();
           }

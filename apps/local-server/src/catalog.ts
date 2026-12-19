@@ -5,6 +5,13 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
 import { getDb } from './db/connection';
 import {
+  equalsIgnoringCase,
+  jsonTextArrayElements,
+  likeIgnoringCase,
+  orderIgnoringCase,
+  orderOutputIgnoringCase,
+} from './db/sqlDialect';
+import {
   SEMANTIC_RESULT_LIMIT,
   type SemanticQuery,
 } from '../../../packages/shared/src/catalogSemantic';
@@ -185,6 +192,23 @@ const CATALOG_WORKSPACE_AGGREGATE_COLUMNS = [
   'MAX(created_at) AS latest_created_at',
 ].join(', ');
 
+let catalogFileExists: (filePath: string) => boolean = existsSync;
+
+/** Hosted mode (ADR 0023) checks object storage instead of the instance's temporary disk. */
+export function setCatalogFileExistenceCheck(check: ((filePath: string) => boolean) | null) {
+  catalogFileExists = check ?? existsSync;
+}
+
+let catalogRemoteFiles: {
+  move(from: string, to: string): void;
+  remove(filePath: string): void;
+} | null = null;
+
+/** Hosted mode (ADR 0023) moves and deletes files this instance has not downloaded in storage. */
+export function setCatalogRemoteFiles(remote: typeof catalogRemoteFiles) {
+  catalogRemoteFiles = remote;
+}
+
 function mapCatalogImage(
   row: any,
   options: { includeGenerationConfig?: boolean; summary?: boolean; skipFileChecks?: boolean } = {},
@@ -199,12 +223,12 @@ function mapCatalogImage(
     thumbnailPath: row.thumbnail_path,
     publicUrl: row.public_url,
     thumbnailUrl: row.thumbnail_url,
-    sourceExists: summary || options.skipFileChecks ? undefined : existsSync(row.file_path),
+    sourceExists: summary || options.skipFileChecks ? undefined : catalogFileExists(row.file_path),
     thumbnailExists:
       summary || options.skipFileChecks
         ? undefined
         : row.thumbnail_path
-          ? existsSync(row.thumbnail_path)
+          ? catalogFileExists(row.thumbnail_path)
           : false,
     prompt:
       summary && typeof row.prompt === 'string' && row.prompt.length > 240
@@ -536,6 +560,7 @@ const NO_MANUAL_COLLECTION_SQL = `NOT EXISTS (
 )`;
 
 function pushFilterClauses(
+  database: Database,
   filters: Omit<CatalogSmartRule, 'q' | 'recipeId'> & {
     q?: string | null;
     recipeId?: string | null;
@@ -565,20 +590,21 @@ function pushFilterClauses(
   }
   if (filters.q) {
     const search = parseCatalogSearch(filters.q);
-    if (search.tags.length > MAX_CATALOG_TAGS) clauses.push('0');
+    if (search.tags.length > MAX_CATALOG_TAGS) clauses.push('1 = 0');
     for (const tag of search.tags) {
       clauses.push(
-        "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags) THEN tags ELSE '[]' END) AS image_tag WHERE image_tag.value = ? COLLATE NOCASE)",
+        `EXISTS (SELECT 1 FROM ${jsonTextArrayElements(database, 'tags', 'image_tag')} WHERE ${equalsIgnoringCase(database, 'image_tag.value', '?')})`,
       );
       params.push(tag);
     }
     if (search.text) {
+      const like = likeIgnoringCase(database);
       // An imported image is also found by its source and its file name there.
-      clauses.push(`(prompt LIKE ? OR tags LIKE ? OR title LIKE ? OR (origin = 'imported' AND
+      clauses.push(`(prompt ${like} ? OR tags ${like} ? OR title ${like} ? OR (origin = 'imported' AND
         json_extract(${SAFE_GENERATION_CONFIG}, '${IMPORT_SOURCE_PATH}.sourceLabel') || ' ' ||
-        json_extract(${SAFE_GENERATION_CONFIG}, '${IMPORT_SOURCE_PATH}.relativePath') LIKE ?))`);
-      const like = `%${search.text}%`;
-      params.push(like, like, like, like);
+        json_extract(${SAFE_GENERATION_CONFIG}, '${IMPORT_SOURCE_PATH}.relativePath') ${like} ?))`);
+      const pattern = `%${search.text}%`;
+      params.push(pattern, pattern, pattern, pattern);
     }
   }
   if (filters.providerId) {
@@ -617,7 +643,7 @@ function pushFilterClauses(
 export function countUnorganizedCatalogImages(db?: Database): CatalogUnorganizedCount[] {
   const clauses: string[] = [];
   const params: (string | number)[] = [];
-  pushFilterClauses({ unorganized: true }, clauses, params);
+  pushFilterClauses(getDb(db), { unorganized: true }, clauses, params);
   return getDb(db)
     .query(
       `SELECT COALESCE(workspace_id, 'default') AS workspaceId, COUNT(*) AS count FROM catalog_images
@@ -672,8 +698,8 @@ export function listSuggestionImages(
         CASE WHEN origin = 'imported' AND prompt LIKE 'Imported from %: %' THEN NULL ELSE prompt END AS prompt,
         json_extract(${SAFE_GENERATION_CONFIG}, '$.recipeParams') AS params
       FROM catalog_images WHERE rowid IN (
-        SELECT rowid FROM catalog_images ${where} ORDER BY ${CATALOG_ORDER_BY.desc} LIMIT ?
-      ) ORDER BY ${CATALOG_ORDER_BY.desc}`,
+        SELECT rowid FROM catalog_images ${where} ORDER BY ${catalogOrderBy(database).desc} LIMIT ?
+      ) ORDER BY ${catalogOrderBy(database).desc}`,
     )
     .all(...params, limit);
   return {
@@ -702,30 +728,44 @@ export function listCatalogFacets(workspaceId: string | null, db?: Database): Ca
   const params = workspaceId === null ? [] : [workspaceId];
   const providers = database
     .query(
-      `WITH live AS MATERIALIZED (
+      orderOutputIgnoringCase(
+        database,
+        `WITH live AS MATERIALIZED (
         SELECT job_id, json_extract(${SAFE_GENERATION_CONFIG}, '$.providerId') AS fallback
         FROM catalog_images INDEXED BY idx_catalog_facets WHERE ${where}
       )
       SELECT COALESCE(jobs.provider_id, live.fallback) AS id, COUNT(*) AS count
       FROM live LEFT JOIN jobs INDEXED BY idx_jobs_provider ON jobs.id = live.job_id
-      GROUP BY 1 HAVING COALESCE(jobs.provider_id, live.fallback, '') != '' ORDER BY 1 COLLATE NOCASE`,
+      GROUP BY 1 HAVING COALESCE(jobs.provider_id, live.fallback) != ''`,
+        'id',
+      ),
     )
     .all(...params) as CatalogFacets['providers'];
   const recipes = database
     .query(
-      `SELECT ${DEFAULT_RECIPE} AS id, COUNT(*) AS count FROM catalog_images WHERE ${where} GROUP BY 1 ORDER BY id COLLATE NOCASE`,
+      orderOutputIgnoringCase(
+        database,
+        `SELECT ${DEFAULT_RECIPE} AS id, COUNT(*) AS count FROM catalog_images WHERE ${where} GROUP BY 1`,
+        'id',
+      ),
     )
     .all(...params) as CatalogFacets['recipes'];
   const styles = database
-    .query(`WITH live AS (
+    .query(
+      orderOutputIgnoringCase(
+        database,
+        `WITH live AS (
       SELECT id AS image_id, json_extract(${SAFE_GENERATION_CONFIG}, '$.recipeParams.presetId') AS presetId,
-        ${CATALOG_STYLE_NAME} AS name, ${SAFE_GENERATION_CONFIG} -> '$.recipeParams.selectedStyles' AS selected
+        ${CATALOG_STYLE_NAME} AS name, json_extract(${SAFE_GENERATION_CONFIG}, '$.recipeParams.selectedStyles') AS selected
       FROM catalog_images INDEXED BY idx_catalog_facets WHERE ${where}
     ), styles AS (
     SELECT image_id, presetId, name FROM live
     UNION ALL
     SELECT live.image_id, json_extract(CASE WHEN style.type = 'object' THEN style.value ELSE '{}' END, '$.presetId'), json_extract(CASE WHEN style.type = 'object' THEN style.value ELSE '{}' END, '$.presetName') FROM live, json_each(live.selected) AS style
-  ) SELECT presetId, COALESCE(MAX(NULLIF(name, '')), presetId) AS name, COUNT(DISTINCT image_id) AS count FROM styles WHERE presetId IS NOT NULL AND presetId != '' GROUP BY presetId ORDER BY name COLLATE NOCASE`)
+  ) SELECT presetId, COALESCE(MAX(NULLIF(name, '')), presetId) AS name, COUNT(DISTINCT image_id) AS count FROM styles WHERE presetId IS NOT NULL AND presetId != '' GROUP BY presetId`,
+        'name',
+      ),
+    )
     .all(...params) as CatalogFacets['styles'];
   return { providers, recipes, styles };
 }
@@ -799,17 +839,19 @@ function encodeCatalogCursor(image: Pick<CatalogImage, 'createdAt' | 'id'>): str
   );
 }
 
-const CATALOG_ORDER_BY: Record<CatalogSortOption, string> = {
-  desc: 'created_at DESC, id DESC',
-  asc: 'created_at ASC, id ASC',
-  deleted_desc: 'COALESCE(deleted_at, created_at) DESC, id DESC',
-  prompt: "COALESCE(NULLIF(prompt, ''), id) COLLATE NOCASE ASC, id ASC",
-  prompt_desc: "COALESCE(NULLIF(prompt, ''), id) COLLATE NOCASE DESC, id DESC",
-  ratio: "COALESCE(aspect_ratio, '1:1') ASC, id ASC",
-  // The hue wheel, then white, gray and black; images not read yet go last.
-  color: 'color_sort IS NULL, color_sort ASC, created_at DESC, id DESC',
-  id: 'id ASC',
-};
+function catalogOrderBy(database: Database): Record<CatalogSortOption, string> {
+  return {
+    desc: 'created_at DESC, id DESC',
+    asc: 'created_at ASC, id ASC',
+    deleted_desc: 'COALESCE(deleted_at, created_at) DESC, id DESC',
+    prompt: `${orderIgnoringCase(database, "COALESCE(NULLIF(prompt, ''), id)", 'ASC')}, id ASC`,
+    prompt_desc: `${orderIgnoringCase(database, "COALESCE(NULLIF(prompt, ''), id)", 'DESC')}, id DESC`,
+    ratio: "COALESCE(aspect_ratio, '1:1') ASC, id ASC",
+    // The hue wheel, then white, gray and black; images not read yet go last.
+    color: 'color_sort IS NULL, color_sort ASC, created_at DESC, id DESC',
+    id: 'id ASC',
+  };
+}
 
 /** The WHERE of a catalog query, or null when it can match nothing (a missing collection). */
 function buildCatalogQueryWhere(filters: QueryCatalogFilters, database: Database) {
@@ -870,7 +912,7 @@ function buildCatalogQueryWhere(filters: QueryCatalogFilters, database: Database
       }
       clauses.push("COALESCE(workspace_id, 'default') = ?");
       params.push(collection.workspace_id);
-      pushFilterClauses(rule, clauses, params);
+      pushFilterClauses(database, rule, clauses, params);
     } else {
       clauses.push(
         `EXISTS (
@@ -884,7 +926,7 @@ function buildCatalogQueryWhere(filters: QueryCatalogFilters, database: Database
       params.push(filters.collectionId);
     }
   }
-  pushFilterClauses(filters, clauses, params);
+  pushFilterClauses(database, filters, clauses, params);
   if (filters.scope === 'all') {
     clauses.push('is_deleted = 0');
   } else if (filters.scope === 'trash') {
@@ -992,14 +1034,14 @@ function queryCatalogInternal(
     const pageWhere = `${where} AND (created_at ${op} ? OR (created_at = ? AND id ${op} ?))`;
     const rows = database
       .query(
-        `SELECT ${selectColumns} FROM catalog_images ${pageWhere} ORDER BY ${CATALOG_ORDER_BY[sort]} LIMIT ?`,
+        `SELECT ${selectColumns} FROM catalog_images ${pageWhere} ORDER BY ${catalogOrderBy(database)[sort]} LIMIT ?`,
       )
       .all(...params, cursor.createdAt, cursor.createdAt, cursor.id, limit + 1);
     hasMore = rows.length > limit;
     images = (hasMore ? rows.slice(0, limit) : rows).map((row) => mapCatalogImage(row, options));
   } else {
     // Sort narrow keys first. Only the returned page needs JSON, jobs and collection names.
-    const order = CATALOG_ORDER_BY[sort];
+    const order = catalogOrderBy(database)[sort];
     const sql =
       (sort === 'asc' || sort === 'desc') && !filters.unorganized
         ? `SELECT ${selectColumns} FROM catalog_images ${where} ORDER BY ${order} LIMIT ? OFFSET ?`
@@ -1044,7 +1086,7 @@ export function queryCatalogIds(filters: QueryCatalogFilters = {}, db?: Database
   const total = countCatalogRows(database, where, params);
   const ids = database
     .query(
-      `SELECT id FROM catalog_images ${where} ORDER BY ${CATALOG_ORDER_BY[filters.sort ?? 'desc']} LIMIT ?`,
+      `SELECT id FROM catalog_images ${where} ORDER BY ${catalogOrderBy(database)[filters.sort ?? 'desc']} LIMIT ?`,
     )
     .all(...params, MAX_CATALOG_SELECT_IDS)
     .map((row: any) => String(row.id));
@@ -1386,6 +1428,7 @@ export function softDeleteCatalogImage(id: string, db?: Database) {
   const trashedPath = path.join(trashDir, `${id}-${path.basename(image.filePath)}`);
   const hasFile = existsSync(image.filePath);
   let moveId: number | null = null;
+  if (!hasFile) catalogRemoteFiles?.move(image.filePath, trashedPath);
   if (hasFile) {
     moveId = beginFileMove(
       { imageId: id, fromPath: image.filePath, toPath: trashedPath },
@@ -1503,6 +1546,7 @@ export function restoreCatalogImage(id: string, db?: Database) {
     restoredPath = path.join(desired.dir, `${desired.name}-${index}${desired.ext}`);
   const hasFile = existsSync(image.filePath);
   let moveId: number | null = null;
+  if (!hasFile) catalogRemoteFiles?.move(image.filePath, restoredPath);
   if (hasFile) {
     moveId = beginFileMove(
       { imageId: id, fromPath: image.filePath, toPath: restoredPath },
@@ -1577,7 +1621,7 @@ export function purgeCatalogImage(id: string, db?: Database) {
       !(mayShareFiles && isFileUsedByOtherEntry(filePath, id, database))
     ) {
       rmSync(filePath, { force: true });
-    }
+    } else if (filePath) catalogRemoteFiles?.remove(filePath);
   }
 
   database.query('DELETE FROM catalog_images WHERE id = ?').run(id);

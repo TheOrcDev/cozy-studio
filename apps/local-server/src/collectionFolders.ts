@@ -5,6 +5,7 @@ import type { CatalogImage } from './catalog';
 import { collectionFolderName } from '../../../packages/shared/src/outputLayout';
 import { readCollectionFolderName, readCollectionFolderNames } from './catalogCollections';
 import { getDb } from './db/connection';
+import { equalsIgnoringCase } from './db/sqlDialect';
 import { freePath, isInside, type WorkspaceFolderLayout } from './workspaceFolders';
 import { serializeCatalogFileMoves } from './catalogFileMoves';
 
@@ -471,7 +472,7 @@ export function renameCollectionWithFolder<Renamed>(
   const clash = database
     .query(
       `SELECT 1 FROM catalog_collections
-       WHERE workspace_id = ? AND name = ? COLLATE NOCASE AND id <> ?`,
+       WHERE workspace_id = ? AND ${equalsIgnoringCase(database, 'name', '?')} AND id <> ?`,
     )
     .get(collection.workspace_id, name, collectionId);
   if (clash) throw new Error('A collection with that name already exists in this workspace.');

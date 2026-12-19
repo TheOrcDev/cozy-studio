@@ -6458,6 +6458,13 @@ export const en = {
   'server.wildcard.collectionName': 'Use letters or numbers in the collection name, without dots.',
   'server.wildcard.encoding': 'Save this file as UTF-8 text.',
   'server.wildcard.totals': 'A collection can have up to 2,000 lists and 200,000 entries.',
+  'hosted.signIn.emailHelp': 'Sign in with your email. We send you a one-time code.',
+  'hosted.signIn.codeHelp': 'Enter the code sent to {email}.',
+  'hosted.signIn.emailPlaceholder': 'you@example.com',
+  'hosted.signIn.useAnotherEmail': 'Use another email',
+  'hosted.signIn.working': 'Working…',
+  'hosted.signIn.sendCode': 'Send code',
+  'hosted.signIn.submit': 'Sign in',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -19,6 +19,7 @@ import { applyCatalogTagChanges } from '../../../packages/shared/src/catalogTags
 import { collectionFolderName } from '../../../packages/shared/src/outputLayout';
 import { recordCatalogTagUse } from './catalogTags';
 import { getDb } from './db/connection';
+import { equalsIgnoringCase, orderIgnoringCase } from './db/sqlDialect';
 
 function now() {
   return new Date().toISOString();
@@ -109,7 +110,7 @@ export function listCatalogCollections(workspaceId: string, db?: Database) {
     getDb(db)
       .query(
         `SELECT ${COLLECTION_SELECT} FROM catalog_collections
-         WHERE workspace_id = ? ORDER BY last_used_at DESC, name COLLATE NOCASE ASC, id ASC`,
+         WHERE workspace_id = ? ORDER BY last_used_at DESC, ${orderIgnoringCase(getDb(db), 'name', 'ASC')}, id ASC`,
       )
       .all(workspaceId) as Array<Parameters<typeof mapCollection>[0]>
   ).map(mapCollection);
@@ -222,7 +223,7 @@ export function readCollectionFolderName(
   const collection = database
     .query(
       `SELECT id, folder_name, rule_json FROM catalog_collections
-       WHERE workspace_id = ? AND name = ? COLLATE NOCASE`,
+       WHERE workspace_id = ? AND ${equalsIgnoringCase(database, 'name', '?')}`,
     )
     .get(workspaceId, name) as {
     id: string;
@@ -300,19 +301,19 @@ export function addImageToNamedCollection(
     database
       .query(
         `UPDATE catalog_collections SET folder_name = ?
-         WHERE workspace_id = ? AND name = ? COLLATE NOCASE AND rule_json IS NULL AND folder_name IS NULL`,
+         WHERE workspace_id = ? AND ${equalsIgnoringCase(database, 'name', '?')} AND rule_json IS NULL AND folder_name IS NULL`,
       )
       .run(folderName, workspaceId, name);
   database
     .query(
       `INSERT OR IGNORE INTO catalog_collection_images (collection_id, image_id, added_at)
-       SELECT id, ?, ? FROM catalog_collections WHERE workspace_id = ? AND name = ? COLLATE NOCASE AND rule_json IS NULL`,
+       SELECT id, ?, ? FROM catalog_collections WHERE workspace_id = ? AND ${equalsIgnoringCase(database, 'name', '?')} AND rule_json IS NULL`,
     )
     .run(imageId, timestamp, workspaceId, name);
   database
     .query(
       `UPDATE catalog_collections SET last_used_at = ?, updated_at = ?
-       WHERE workspace_id = ? AND name = ? COLLATE NOCASE AND rule_json IS NULL`,
+       WHERE workspace_id = ? AND ${equalsIgnoringCase(database, 'name', '?')} AND rule_json IS NULL`,
     )
     .run(timestamp, timestamp, workspaceId, name);
 }

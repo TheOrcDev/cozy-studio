@@ -15,6 +15,7 @@ import { log } from './logger';
 import { recoverCatalogFileMoves } from './catalogFileMoves';
 import { resolveExtensionInstallDir } from './extensionStore';
 import { markNewWorkflowInstallation } from './workflowOffers';
+import { isHostedMode } from './hosted/hostedEnvironment';
 
 /**
  * Repairs a moved data folder before anything writes to it. A copy needs the user's answer, which
@@ -50,7 +51,7 @@ export function initStudio() {
   const envPath = path.resolve(process.cwd(), '.env.local');
   const codexVersion = null;
 
-  if (!existsSync(envPath)) {
+  if (!isHostedMode() && !existsSync(envPath)) {
     const settings = getSettings();
     // A portable install finds the data folder beside app/ by itself, so it can be moved.
     const portableDefault = isPortableDefaultLibrary(settings.libraryDir, process.cwd());

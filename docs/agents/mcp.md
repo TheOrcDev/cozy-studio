@@ -2,7 +2,7 @@
 
 The local `cozy-studio-mcp` server is the agent interface to a running Studio. It calls the running Studio backend, so jobs use the same routes, provider adapters, catalog and persistent job batches as the UI. It does not start another worker or sign in to providers.
 
-This page is the tool contract: registration, access levels, tools, errors and the HTTP routes that agents may call. `studio_guide` serves it as the topic `contract`. [cozy-studio-mcp](../../skills/cozy-studio-mcp/SKILL.md) owns the procedures and the safety rules. The one exception is the agent HTTP route allowlist at the end of this page.
+This page is the tool contract: registration, access levels, tools, errors and the HTTP routes that agents may call. `studio_guide` serves it as the topic `contract`. [cozy-studio-mcp](../../skills/cozy-studio-mcp/SKILL.md) owns the procedures and the safety rules. The one exception is the agent HTTP route allowlist at the end of this page. Hosted Studio exposes the same tools over Streamable HTTP with an agent token; see [HOSTING.md](../HOSTING.md) and [hosted](../../skills/cozy-studio-mcp/references/hosted.md).
 
 ## Register the server
 

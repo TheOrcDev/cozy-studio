@@ -3,6 +3,8 @@ import { mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { workspaceOutputSlugMap } from '../outputOrganization';
 import { getDb } from './connection';
+import { migratePostgresDatabase } from './postgres/postgresSchema';
+import { isPostgresDatabase } from './postgres/sqliteCompatDatabase';
 import { ensureDefaultWorkspaceRow } from './workspaces';
 
 /**
@@ -1014,5 +1016,10 @@ export function migrateDatabase(
 }
 
 export function migrateDb(db?: Database) {
-  migrateDatabase(getDb(db));
+  const database = getDb(db);
+  if (isPostgresDatabase(database)) {
+    migratePostgresDatabase(database);
+    return;
+  }
+  migrateDatabase(database);
 }

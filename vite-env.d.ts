@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_STUDIO_API_BASE?: string;
+  readonly VITE_STUDIO_HOSTED?: string;
 }
 
 declare module '*.yaml?raw' {

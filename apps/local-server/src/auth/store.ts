@@ -46,6 +46,12 @@ export interface SubscriptionAuthStore {
   clearProvider(providerId: SubscriptionProviderId): void;
   generation(providerId: SubscriptionProviderId): number;
   bumpGeneration(providerId: SubscriptionProviderId): void;
+  /**
+   * Stores shared by several processes (hosted, ADR 0023) lease token refresh, because a refresh
+   * token works once. Returns whether `owner` now holds the lease.
+   */
+  claimRefresh?(providerId: SubscriptionProviderId, owner: string, ttlMs: number): boolean;
+  releaseRefresh?(providerId: SubscriptionProviderId, owner: string): void;
 }
 
 export interface SubscriptionAuthStoreDependencies {
@@ -69,7 +75,7 @@ const EMPTY_RECORD: Omit<StoredSubscriptionTokens, 'updatedAt'> = {
   lastError: null,
 };
 
-function emptyRecord(now: Date): StoredSubscriptionTokens {
+export function emptyRecord(now: Date): StoredSubscriptionTokens {
   return { ...EMPTY_RECORD, updatedAt: now.toISOString() };
 }
 
@@ -366,6 +372,11 @@ let defaultStore: SubscriptionAuthStore | null = null;
 export function getSubscriptionAuthStore() {
   defaultStore ??= createSubscriptionAuthStore();
   return defaultStore;
+}
+
+/** Hosted mode (ADR 0023) keeps sealed provider tokens in Postgres instead of the app-data file. */
+export function setSubscriptionAuthStore(store: SubscriptionAuthStore | null) {
+  defaultStore = store;
 }
 
 export function isSubscriptionLoggedIn(

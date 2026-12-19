@@ -6619,4 +6619,11 @@ export const es: Dictionary = {
     'Usa letras o números en el nombre de la colección, sin puntos.',
   'server.wildcard.encoding': 'Guarda este archivo como texto UTF-8.',
   'server.wildcard.totals': 'Una colección admite hasta 2.000 listas y 200.000 entradas.',
+  'hosted.signIn.emailHelp': 'Inicia sesión con tu correo. Te enviamos un código de un solo uso.',
+  'hosted.signIn.codeHelp': 'Introduce el código enviado a {email}.',
+  'hosted.signIn.emailPlaceholder': 'tu@ejemplo.com',
+  'hosted.signIn.useAnotherEmail': 'Usar otro correo',
+  'hosted.signIn.working': 'Un momento…',
+  'hosted.signIn.sendCode': 'Enviar código',
+  'hosted.signIn.submit': 'Iniciar sesión',
 };

@@ -8,6 +8,7 @@
 - [Changelog](../CHANGELOG.md): what changed in each release
 - [Upgrade guide](UPGRADING.md): move from 0.3.0 to 1.0.0, for people and agents
 - [Platform support](PLATFORMS.md): OS requirements and default paths
+- [Hosted Studio](HOSTING.md): run Studio on Neon and Vercel for one owner and their agents
 - [Portable launch](../PORTABLE.txt): start an extracted ZIP
 - [Security](../SECURITY.md): report a vulnerability privately and keep credentials safe
 

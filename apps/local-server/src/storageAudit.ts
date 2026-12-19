@@ -61,8 +61,19 @@ export async function openStorageMaintenanceDatabase(
   dbPath: string,
   options: { readonly?: boolean } = {},
 ) {
-  const { Database } = await import('bun:sqlite');
-  return options.readonly ? new Database(dbPath, { readonly: true }) : new Database(dbPath);
+  // Dynamic so hosted Node bundles skip bun:sqlite, and Vitest's bun:sqlite mock still applies.
+  try {
+    const { Database } = await import('bun:sqlite');
+    return options.readonly ? new Database(dbPath, { readonly: true }) : new Database(dbPath);
+  } catch {
+    const { DatabaseSync } = await import('node:sqlite');
+    const sqlite = new DatabaseSync(dbPath, { readOnly: options.readonly === true });
+    return {
+      query: (sql: string) => sqlite.prepare(sql),
+      run: (sql: string) => sqlite.exec(sql),
+      close: () => sqlite.close(),
+    } as unknown as Database;
+  }
 }
 
 function listFiles(dirPath: string) {
