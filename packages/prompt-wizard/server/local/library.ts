@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { Database } from 'bun:sqlite';
+import type { Database } from 'bun:sqlite';
 import { DEFAULT_ANALYSIS_PROVIDER_ID } from '../../domain/analysis/providers';
 import { stripRetiredVisualAnalysisFields } from '../../domain/analysis/validation';
 import { ChatShelf } from './chatShelf';
 import { LibraryError, type LibraryErrorReason } from './errors';
+import { openSqliteDatabase } from './sqlite';
 import { assertImageEdge, decodeBase64 } from './images';
 import {
   IMAGE_ID_PATTERN,
@@ -1253,7 +1254,7 @@ function requireStoredId(value: unknown): string {
 
 export function openLibrary(filePath: string): LocalLibrary {
   mkdirSync(path.dirname(filePath), { recursive: true });
-  const database = new Database(filePath);
+  const database = openSqliteDatabase(filePath);
   const library = new LocalLibrary(database, filePath);
   try {
     library.open();
