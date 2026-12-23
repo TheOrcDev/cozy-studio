@@ -7,6 +7,10 @@ describe('translateSqliteSql', () => {
     expect(translateSqliteSql("SELECT * FROM t WHERE a = ? AND b = '?' AND c = ?")).toBe(
       "SELECT * FROM t WHERE a = $1 AND b = '?' AND c = $2",
     );
+    // SQLite's `?NNN` names a parameter, and a later bare `?` continues after the highest one.
+    expect(translateSqliteSql('SELECT ?, ?, CASE WHEN ?3 = ?1 THEN ?3 END, ?')).toBe(
+      'SELECT $1, $2, CASE WHEN $3 = $1 THEN $3 END, $4',
+    );
   });
 
   it('keeps camelCase aliases and skips PRAGMA statements', () => {

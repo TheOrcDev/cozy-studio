@@ -29,6 +29,7 @@ import { ensureDefaultLibrary, listLibraries } from '../../libraries';
 import type { PreparedPersistentJob } from '../../persistentJobIntake';
 import { createSqliteUserStyleStore } from '../../sqliteUserStyles';
 import { findCatalogDuplicates } from '../../storageMaintenance';
+import { addAsset, getAssetByJobId } from '../assets';
 import { setDefaultDb } from '../connection';
 import { addJobEvent, addSystemLog, listJobEvents, listLogs } from '../events';
 import { createJobBatch, getJobBatch } from '../jobBatches';
@@ -38,6 +39,7 @@ import {
   listJobSummaries,
   listRecoverableJobs,
   requeueJob,
+  updateJobFinalPrompt,
   updateJobRemoteExecution,
   updateJobStatus,
 } from '../jobs';
@@ -116,6 +118,24 @@ describe('stores on Postgres', () => {
     const log = addSystemLog({ level: 'info', scope: 'test', message: 'logged', jobId: job.id });
     expect(log?.message).toBe('logged');
     expect(listLogs().some((entry) => entry.message === 'logged')).toBe(true);
+
+    updateJobFinalPrompt(job.id, 'a cozy cabin at night');
+    expect(getJob(job.id)?.finalPromptUsed).toBe('a cozy cabin at night');
+    addAsset({
+      jobId: job.id,
+      filePath: '/library/cabin.png',
+      thumbnailPath: null,
+      publicUrl: '/library/cabin.png',
+      prompt: 'a cozy cabin at night',
+      width: 1024,
+      height: 1024,
+      mimeType: 'image/png',
+    });
+    expect(getAssetByJobId(job.id)).toMatchObject({
+      prompt: 'a cozy cabin at night',
+      width: 1024,
+      mimeType: 'image/png',
+    });
 
     const summaries = listJobSummaries({ limit: 5 });
     expect(summaries.counts).toBeDefined();

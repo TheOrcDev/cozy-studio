@@ -80,7 +80,8 @@ export function translateSqliteSql(sql: string): string | null {
       out += unquoted.replace(/(?<![\w$])([a-z]+[A-Z][A-Za-z0-9]*)\b/g, '"$1"');
       unquoted = '';
     };
-    for (const char of sql) {
+    // A token is one character, or a whole `?NNN` numbered placeholder.
+    for (const [char] of sql.matchAll(/\?\d+|[^]/gu)) {
       if (quote) {
         out += char;
         if (char === quote) quote = null;
@@ -92,7 +93,12 @@ export function translateSqliteSql(sql: string): string | null {
         out += char;
         continue;
       }
-      unquoted += char === '?' ? `$${++placeholder}` : char;
+      if (char.startsWith('?')) {
+        // Like SQLite, a bare `?` takes the number after the highest one so far.
+        const number = Number(char.slice(1)) || placeholder + 1;
+        placeholder = Math.max(placeholder, number);
+        unquoted += `$${number}`;
+      } else unquoted += char;
     }
     flush();
     if (/^\s*INSERT\s+OR\s+IGNORE\s+INTO\b/i.test(out)) {
